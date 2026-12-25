@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Play guide: Side Pot</title>
+  <meta name="theme-color" content="#2b0810">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <header class="top">
+    <a class="wordmark" href="/">Side Pot</a>
+    <nav><a href="/">Lobby</a><a href="/guide" aria-current="page">Play guide</a></nav>
+  </header>
+  <main class="page guide">
+    <article class="paper">
+      <h1>Play guide</h1>
+      <p class="lead">Never played before? Read as far as the hand rankings and you know enough to sit down.</p>
+      <nav class="toc" aria-label="On this page">
+        <a href="#start">Getting to a table</a><a href="#hand">How a hand works</a><a href="#moves">Your moves</a><a href="#rankings">Hand rankings</a><a href="#allin">All in and side pots</a><a href="#table">Around the table</a><a href="#chips">Chips</a><a href="#host">Hosting</a>
+      </nav>
+
+      <h2 id="start">Getting to a table</h2>
+      <ol>
+        <li>Make an account with a name and a password. You get 10,000 chips.</li>
+        <li>Open a table from the lobby, or join one with the link or six-character code a friend sent you.</li>
+        <li>Pick an empty seat and choose how many chips to bring. The rest stays in your wallet.</li>
+        <li>Once two or more people are seated, the host presses Start game. From then on the house shuffles, deals, moves the button and pays the winners without anyone doing anything.</li>
+      </ol>
+
+      <h2 id="hand">How a hand works</h2>
+      <p>You are trying to win the pot. You can do that by holding the best five cards at the end, or by betting until everyone else gives up.</p>
+      <ol>
+        <li><strong>Blinds.</strong> The two players left of the dealer button put in the small blind and the big blind before seeing any cards. The button moves one seat after each hand, so everyone takes a turn. With only two players, the one with the button pays the small blind.</li>
+        <li><strong>Hole cards.</strong> Everybody gets two cards that only they can see. Betting starts to the left of the big blind.</li>
+        <li><strong>Flop.</strong> Three cards go face up in the middle for everyone to use. Betting starts to the left of the button from here on.</li>
+        <li><strong>Turn.</strong> A fourth card, then another round of betting.</li>
+        <li><strong>River.</strong> The fifth and last card, then the final round of betting.</li>
+        <li><strong>Showdown.</strong> Whoever is left shows. Your hand is the best five out of seven: your two and the five in the middle, in any mix.</li>
+      </ol>
+      <div class="example">
+        <div class="deal"><div><span>Your cards</span><span data-cards="Kd 7s"></span></div><div><span>In the middle</span><span data-cards="Kc 7h 2s Jd 9c"></span></div></div>
+        <p>You have two pair, kings and sevens, and the jack fills the fifth spot. A friend holding king and queen has only a pair of kings, so the pot is yours.</p>
+      </div>
+
+      <h2 id="moves">Your moves</h2>
+      <p>When the ring around your chip starts running, it is your turn. The buttons at the bottom show what you can do.</p>
+      <table>
+        <thead><tr><th scope="col">Move</th><th scope="col">What it does</th><th scope="col">Key</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Fold</th><td>Drop your cards and sit out the rest of the hand. Chips you already put in stay in the pot.</td><td>F</td></tr>
+          <tr><th scope="row">Check</th><td>Pass without betting. You can do this only when there is nothing to call.</td><td>C</td></tr>
+          <tr><th scope="row">Call</th><td>Match the current bet.</td><td>C</td></tr>
+          <tr><th scope="row">Bet or raise</th><td>Put in more, so the others have to match it or fold. The slider sets the total you are betting.</td><td>R</td></tr>
+          <tr><th scope="row">All in</th><td>Put in every chip you have at the table.</td><td></td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:1rem">The smallest bet is one big blind. A raise has to go up by at least as much as the last bet or raise did. There is no upper limit apart from your own stack, which is what “no-limit” means.</p>
+      <p>If you already know you are done with a hand, tick “Check or fold” while you wait and it happens as soon as the turn reaches you.</p>
+
+      <h2 id="rankings">Hand rankings</h2>
+      <p>Strongest at the top. If two players have the same kind of hand, the higher cards win. If those match too, they split the pot. Suits never break a tie.</p>
+      <div id="ranking-list"></div>
+
+      <h2 id="allin">All in and side pots</h2>
+      <p>You can never be pushed out of a hand for having too few chips. If you cannot cover a bet, you go all in with what you have and stay in until the end.</p>
+      <p>You can only win from each player as much as you put in yourself. Say you are all in for 200 and two friends keep betting up to 500. The first 200 from each of you makes a main pot of 600 that any of you can win. The other 300 from each of your friends goes into a side pot of 600 that only they play for.</p>
+      <p>When nobody left in the hand can bet any more, the cards are turned over early. The percentages show how often each hand wins from there.</p>
+
+      <h2 id="table">Around the table</h2>
+      <ul>
+        <li>If your time runs out, the dealer checks for you when that is allowed and folds when it is not. Miss two turns in a row and you are sat out until you press “I’m back”.</li>
+        <li>If your connection drops, just open the link again. Your seat and chips are held for five minutes. After that you are stood up and the chips go back to your wallet.</li>
+        <li>“Sit out” skips you from the next hand without giving up your seat.</li>
+        <li>Win without a showdown, or lose without having to show? You get a few seconds to show your cards if you want to.</li>
+        <li>On a phone, hold it upright. The table turns to fit.</li>
+        <li>Anyone with the link can watch. People who are watching never see hidden cards.</li>
+      </ul>
+
+      <h2 id="chips">Chips</h2>
+      <p>Chips are for play only. They cannot be bought, sold or swapped for anything.</p>
+      <p>Each table takes a buy-in of 20 to 200 big blinds. You can add chips while you are seated. If you do that during a hand, they arrive when the hand ends. When you stand up, everything in front of you returns to your wallet.</p>
+      <p>If you drop under 1,000 chips in total, the house will bring you back up to 5,000 for free. The Winnings page counts only what you win and lose in hands, and it shows how many refills each player has taken.</p>
+
+      <h2 id="host">Hosting</h2>
+      <p>Whoever opens a table is its host. Open “Host” at the top of the table to change the blinds or the time per turn, pause the game, or move someone off a seat. New blinds start with the next hand.</p>
+      <p>The link and the code keep working until you close the table, so your group can come back to the same one. If you are not around, any seated player can start the game.</p>
+    </article>
+  </main>
+  <script type="module" src="/js/guide.js"></script>
+</body>
+</html>

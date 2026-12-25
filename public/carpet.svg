@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+  <rect width="220" height="220" fill="#46101d"/>
+  <defs>
+    <g id="m">
+      <g fill="#6b1729">
+        <ellipse rx="17" ry="50" cy="-46"/><ellipse rx="17" ry="50" cy="46"/>
+        <ellipse rx="50" ry="17" cx="-46"/><ellipse rx="50" ry="17" cx="46"/>
+      </g>
+      <g fill="#1c4b46">
+        <ellipse rx="9" ry="30" cy="-38"/><ellipse rx="9" ry="30" cy="38"/>
+        <ellipse rx="30" ry="9" cx="-38"/><ellipse rx="30" ry="9" cx="38"/>
+      </g>
+      <g fill="#8a2333" transform="rotate(45)">
+        <ellipse rx="8" ry="24" cy="-30"/><ellipse rx="8" ry="24" cy="30"/>
+        <ellipse rx="24" ry="8" cx="-30"/><ellipse rx="24" ry="8" cx="30"/>
+      </g>
+      <circle r="17" fill="#a8742b"/><circle r="11" fill="#46101d"/><circle r="5" fill="#a8742b"/>
+    </g>
+    <g id="d"><path d="M0-15 11 0 0 15-11 0Z" fill="#a8742b"/><path d="M0-8 6 0 0 8-6 0Z" fill="#46101d"/></g>
+  </defs>
+  <use href="#m" x="110" y="110"/>
+  <use href="#m"/><use href="#m" x="220"/><use href="#m" y="220"/><use href="#m" x="220" y="220"/>
+  <use href="#d" x="110"/><use href="#d" x="110" y="220"/><use href="#d" y="110"/><use href="#d" x="220" y="110"/>
+</svg>
