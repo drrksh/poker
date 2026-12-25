@@ -20,3 +20,12 @@ Needs Node 22.13 or newer.
     npm ci
     npm start   # http://localhost:3000
     npm test
+
+## On the same VM as VANTA
+
+VANTA's Caddy already holds ports 80 and 443, so use this instead of `setup.sh`:
+
+    sudo bash setup-beside-vanta.sh
+
+Run it again after updating Side Pot or rebuilding VANTA.
+Admin: `sudo docker exec side-pot node scripts/admin.js users`

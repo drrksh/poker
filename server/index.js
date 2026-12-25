@@ -58,7 +58,8 @@ const loginByIp = limiter(60, 10 * 60_000);
 const signupByIp = limiter(20, 60 * 60_000);
 const codeByUser = limiter(40, 60_000);
 
-const isLocal = (req) => /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress ?? '');
+// TRUST_PROXY=1 is for Docker, where the only way in is through the HTTPS proxy.
+const isLocal = (req) => process.env.TRUST_PROXY === '1' || /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress ?? '');
 // The forwarded headers are only believed when they come from the HTTPS proxy
 // on this same machine.
 const ipOf = (req) => (isLocal(req) && req.headers['x-forwarded-for']?.split(',').pop().trim()) || req.socket.remoteAddress;
