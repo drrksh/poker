@@ -138,3 +138,49 @@ test('the house refills a broke player once', async () => {
   assert.equal((await b.call('POST', '/refill', {})).wallet, 5000);
   await assert.rejects(b.call('POST', '/refill', {}), /under 1000/);
 });
+
+test('the host adds bots, they play, and they go when told to', { timeout: 260000 }, async () => {
+  const [host, guest] = [new Bot(base, 'Host'), new Bot(base, 'Guest')];
+  await host.signup(); await guest.signup();
+  const { code } = await host.call('POST', '/rooms', { name: 'Bots', blinds: 1, maxSeats: 6, turnTime: 15 });
+  await host.join(code); await guest.join(code);
+  guest.send({ t: 'addbot', seat: 3 });
+  await until(() => guest.errors.length);
+  assert.match(guest.errors[0], /Only the host/);
+  host.send({ t: 'addbot', seat: 3 });
+  await until(() => host.state.seats[3]?.bot);
+  host.send({ t: 'addbot', seat: 3 });
+  await until(() => host.errors.length);
+  host.send({ t: 'start' });                       // a bot alone is no game
+  await until(() => host.errors.length > 1);
+  assert.match(host.errors[1], /has to be a person/);
+  host.send({ t: 'sit', seat: 0, amount: 2000 });
+  await until(() => host.state.you.seat === 0);
+  host.send({ t: 'addbot' });
+  await until(() => host.state.seats.every(Boolean));
+  assert.equal(new Set(host.state.seats.map((p) => p.name)).size, 6);
+  host.send({ t: 'start' });
+  const done = () => sql(`SELECT COUNT(*) AS n FROM hands WHERE room_code = '${code}'`)[0].n;
+  await until(() => done() >= 3, 170000);
+  assert.equal(sql(`SELECT SUM(r.net) AS n FROM hand_results r JOIN hands h ON h.id = r.hand_id WHERE h.room_code = '${code}'`)[0].n, 0);
+  assert.ok(host.leaks.length === 0 && guest.leaks.length === 0);
+  assert.ok((await host.call('GET', '/leaderboard')).every((p) => !p.name.startsWith('#')), 'bots stay off the winnings page');
+  await assert.rejects(new Bot(base, '#River').signup(), /Pick a name/);
+  await assert.rejects(new Bot(base, 'x').call('POST', '/login', { name: '#River', password: 'secret-pass' }), /wrong/);
+  host.send({ t: 'clearbots' });
+  await until(() => host.state.seats.filter(Boolean).length === 1, 40000);
+  host.send({ t: 'addbot', seat: 1 });
+  await until(() => host.state.seats[1]?.bot);
+  host.send({ t: 'stand' });                       // nobody left to play with
+  await until(() => host.state.you.seat === -1, 40000);
+  host.ws.close(); guest.ws.close();
+  await until(() => sql(`SELECT COUNT(*) AS n FROM table_chips WHERE room_code = '${code}'`)[0].n === 0, 40000);
+});
+
+test('the server answers pings', async () => {
+  const b = bots[0];
+  let answer;
+  b.ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'pong') answer = m.n; });
+  b.send({ t: 'ping', n: 7 });
+  await until(() => answer === 7, 3000);
+});

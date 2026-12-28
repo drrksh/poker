@@ -7,7 +7,7 @@ import { db, findUser, giveChips, setPassword } from '../server/db.js';
 
 const [job, name, value] = process.argv.slice(2);
 if (job === 'users') {
-  console.table(db.prepare('SELECT name, wallet, winnings, hands, hands_won, biggest_pot, refills FROM users ORDER BY winnings DESC').all());
+  console.table(db.prepare('SELECT name, wallet, winnings, hands, hands_won, biggest_pot, refills FROM users WHERE NOT is_bot ORDER BY winnings DESC').all());
 } else if (job === 'password' && name && value?.length >= 6) {
   console.log(await setPassword(name, value) ? `${name} has a new password and was signed out everywhere.` : `There is no player called ${name}.`);
 } else if (job === 'chips' && name && Number.isSafeInteger(Number(value))) {

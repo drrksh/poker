@@ -117,7 +117,7 @@ export const cardRow = (codes) => h('span', { class: 'card-row' }, codes.split('
 export const CHIP_COLORS = ['#c81e3a', '#1f57b8', '#1c8a4d', '#26222b', '#6b2fa0', '#d9651a', '#d1488a', '#128a96', '#c99400', '#775440'];
 
 // A player's own chip, with their initials on it.
-export function chipFace(color, name = '') {
+export function chipFace(color, name = '', bot = false) {
   const words = name.trim().split(/[\s_.-]+/).filter(Boolean);
   const letters = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '').slice(0, 2)).toUpperCase();
   const el = svg(`<svg viewBox="0 0 64 64">
@@ -126,7 +126,10 @@ export function chipFace(color, name = '') {
     <circle cx="32" cy="32" r="21.500" fill="${CHIP_COLORS[color] ?? CHIP_COLORS[0]}"/>
     <circle cx="32" cy="32" r="21.500" fill="none" stroke="#fbf3df" stroke-width="1.400" stroke-dasharray="2.600 2.200"/>
     <text x="32" y="39" text-anchor="middle" font-size="19" font-weight="700" fill="#fbf3df"></text></svg>`, 'chip-face');
-  el.querySelector('text').textContent = letters;
+  if (bot) { // a small robot instead of initials
+    el.querySelector('text').remove();
+    el.insertAdjacentHTML('beforeend', `<g fill="#fbf3df"><path d="M31 17h2v5h-2z"/><circle cx="32" cy="16.500" r="2.400"/><rect x="20" y="22" width="24" height="18" rx="5"/><path d="M26 42h12v3H26z"/></g><g fill="${CHIP_COLORS[color] ?? CHIP_COLORS[0]}"><circle cx="27" cy="29.500" r="2.800"/><circle cx="37" cy="29.500" r="2.800"/><path d="M27 34.500h10v2H27z"/></g>`);
+  } else el.querySelector('text').textContent = letters;
   return el;
 }
 

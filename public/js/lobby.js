@@ -136,7 +136,7 @@ export function lobbyView() {
       h('p', { class: 'limits' }, `${fmt(r.smallBlind)}/${fmt(r.bigBlind)}`),
       h('p', { class: 'by' }, r.mine ? 'You host this one' : `Hosted by ${r.host}`),
       h('div', { class: 'seated' }, r.seated.length
-        ? [r.seated.slice(0, 5).map((p) => h('span', { title: p.name }, chipFace(p.color, p.name))), h('span', {}, `${r.seated.length} of ${r.maxSeats} seated`)]
+        ? [r.seated.slice(0, 5).map((p) => h('span', { title: p.name }, chipFace(p.color, p.name, p.bot))), h('span', {}, `${r.seated.length} of ${r.maxSeats} seated`)]
         : h('span', {}, `${r.maxSeats} seats, all empty`)),
       h('div', { class: 'row' },
         h('a', { class: 'btn', href: `/r/${r.code}`, 'data-go': true }, 'Go to table'),

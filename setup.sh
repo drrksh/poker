@@ -43,8 +43,8 @@ say "Copying Side Pot to $APP"
 id sidepot >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin sidepot
 mkdir -p "$APP" "$DATA"
 if [ "$HERE" != "$APP" ]; then
-  rm -rf "$APP/server" "$APP/public" "$APP/scripts"
-  cp -r "$HERE/server" "$HERE/public" "$HERE/scripts" "$HERE/package.json" "$HERE/package-lock.json" "$APP/"
+  rm -rf "$APP/server" "$APP/public" "$APP/scripts" "$APP/bots"
+  cp -r "$HERE/server" "$HERE/public" "$HERE/scripts" "$HERE/bots" "$HERE/package.json" "$HERE/package-lock.json" "$APP/"
 fi
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund)
 chmod -R a+rX "$APP"

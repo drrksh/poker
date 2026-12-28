@@ -37,6 +37,10 @@ export class Table {
     this.currentBet = 0;
     this.minRaise = 0;
     this.lastAggressor = -1;
+    this.history = [];      // what everyone saw before each action, for the bots
+    this.raises = 0;        // raises on this street
+    this.preflopRaises = 0;
+    this.leader = -1;       // who raised last on an earlier street
     this.sbSeat = -1;
     this.bbSeat = -1;
     this.allInShowdown = false;
@@ -55,6 +59,7 @@ export class Table {
     p.allIn = false;
     p.actedAt = null;   // size of the bet when the player last acted this street
     p.lastAction = null;
+    p.move = 0;         // on this street: 0 nothing yet, 1 called, 2 raised
     p.revealed = false;
   }
 
@@ -195,6 +200,7 @@ export class Table {
     const o = this.options(seat);
     if (!o) throw new RuleError('It is not your turn.');
     const p = this.seats[seat];
+    const before = this.snapshot();
 
     if (type === 'allin') {
       if (o.canRaise) { type = 'raise'; amount = o.maxTo; }
@@ -232,7 +238,26 @@ export class Table {
     } else {
       throw new RuleError('Unknown action.');
     }
+    if (type === 'raise') {
+      p.move = 2;
+      this.raises++;
+      if (this.street === 'preflop') this.preflopRaises++;
+    } else if (type === 'call' || (type === 'check' && this.street === 'preflop')) p.move = 1;
+    this.history.push({ ...before, type, to: type === 'raise' ? amount : 0 });
     this.moveOn(seat);
+  }
+
+  // The hand as a bystander sees it: no cards, only chips and actions.
+  snapshot() {
+    return {
+      street: STREETS.indexOf(this.street), button: this.button, sbSeat: this.sbSeat, bbSeat: this.bbSeat,
+      bigBlind: this.bigBlind, currentBet: this.currentBet, minRaise: this.minRaise, raises: this.raises,
+      preflopRaises: this.preflopRaises, leader: this.leader, lastAggressor: this.lastAggressor, toAct: this.toAct,
+      players: this.inHand().map((p) => ({
+        seat: p.seat, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded, allIn: p.allIn,
+        acted: p.actedAt !== null && p.bet >= this.currentBet, move: p.move,
+      })),
+    };
   }
 
   // ----- pots -----
@@ -281,6 +306,7 @@ export class Table {
     for (const p of this.inHand()) {
       p.bet = 0;
       p.actedAt = null;
+      p.move = 0;
       if (!p.folded) p.lastAction = p.allIn ? 'All in' : null;
     }
     this.currentBet = 0;
@@ -300,7 +326,9 @@ export class Table {
 
     if (this.street === 'river') { this.phase = 'showdown'; return; }
 
+    if (this.lastAggressor >= 0) this.leader = this.lastAggressor;
     this.lastAggressor = -1;
+    this.raises = 0;
     this.deck.pop(); // burn card
     const fresh = [];
     for (let i = 0; i < (this.street === 'preflop' ? 3 : 1); i++) fresh.push(this.deck.pop());

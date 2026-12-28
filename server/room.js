@@ -6,6 +6,7 @@ import { Table, RuleError } from './table.js';
 import { cardToText, describePartial } from './cards.js';
 import { config } from './config.js';
 import * as store from './db.js';
+import { BOT_NAMES, think } from './bots.js';
 
 const PAUSE = {
   collect: 650,        // after the last action of a street
@@ -63,10 +64,14 @@ export class Room {
     this.closeIfEmpty();
   }
 
-  online(userId) { for (const c of this.clients) if (c.user.id === userId) return true; return false; }
+  online(userId) { if (this.playerOf(userId)?.bot) return true; for (const c of this.clients) if (c.user.id === userId) return true; return false; }
+  people() { return this.table.seats.filter((p) => p && !p.bot); }
+  // Bots only play when there is somebody to play against.
+  canDeal() { const ready = this.table.ready(); return ready.length >= 2 && ready.some((p) => !p.bot); }
   playerOf(userId) { return this.table.seats.find((p) => p?.id === userId) ?? null; }
   closeIfEmpty() {
-    if (this.clients.size || this.table.seats.some(Boolean)) return;
+    if (this.clients.size || this.table.running || this.people().length) return;
+    for (const p of this.table.seats) if (p) this.vacate(p, false); // only bots are left
     clearTimeout(this.timer);
     clearInterval(this.sweeper);
     this.onEmpty(this);
@@ -116,7 +121,7 @@ export class Room {
       case 'start':
         // The host starts the game. If the host is away, any seated player can.
         if (!isHost && (this.online(this.hostId) || !p)) throw new RuleError('Only the host can start the game.');
-        if (this.table.ready().length < 2) throw new RuleError('At least two players with chips need to be seated.');
+        if (!this.canDeal()) throw new RuleError('At least two players with chips need to be seated, and one of them has to be a person.');
         if (this.started) return;
         this.started = true;
         this.say('The dealer is ready. Good luck.');
@@ -132,9 +137,14 @@ export class Room {
         needHost();
         const other = this.playerOf(msg.userId);
         if (!other || other.id === user.id) return;
-        this.say(`The host asked ${other.name} to leave the table.`);
-        return this.standUp(other, true);
+        if (!other.bot) this.say(`The host asked ${other.name} to leave the table.`);
+        return this.standUp(other, !other.bot);
       }
+      case 'addbot': needHost(); return this.addBots(msg.seat === undefined ? this.table.maxSeats : 1, msg.seat);
+      case 'clearbots':
+        needHost();
+        for (const b of this.table.seats) if (b?.bot && !b.leaving) this.standUp(b);
+        return;
       case 'chat': {
         const text = String(msg.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
         if (!text) return;
@@ -164,6 +174,39 @@ export class Room {
     this.say(`${user.name} sits down with ${n(amount)}.`);
     this.sendWallet(user.id);
     this.proceedIfWaiting();
+  }
+
+  // Seats up to `count` bots, in the given seat or wherever there is room.
+  addBots(count, seat) {
+    const t = this.table;
+    const free = t.seats.flatMap((p, i) => (p ? [] : [i]));
+    if (seat !== undefined && !free.includes(seat)) throw new RuleError('That seat is taken.');
+    const names = BOT_NAMES.filter((name) => !t.seats.some((p) => p?.bot && p.name === name));
+    if (!free.length) throw new RuleError('All seats are taken.');
+    if (!names.length) throw new RuleError(`There are only ${BOT_NAMES.length} bots.`);
+    for (const i of (seat === undefined ? free : [seat]).slice(0, count)) {
+      if (!names.length) break;
+      const [name] = names.splice(randomInt(names.length), 1);
+      const user = store.botUser(name);
+      const amount = config.botBuyIn * t.bigBlind;
+      store.botBuyIn(user.id, this.code, amount);
+      t.addPlayer(i, { id: user.id, name, color: BOT_NAMES.indexOf(name), stack: amount, timeouts: 0, awaySince: null, topUp: 0, bot: true });
+      this.say(`${name}, a bot, sits down with ${n(amount)}.`);
+    }
+    this.proceedIfWaiting();
+  }
+
+  botTurn(p) {
+    const t = this.table, turn = t.turnId, asked = Date.now();
+    const watched = t.live().some((o) => !o.bot); // no need to act slowly once every person has folded
+    think(t).then(({ type, amount }) => {
+      const pause = !watched ? 350 : (t.street === 'preflop' ? 450 : 800) + randomInt(type === 'raise' || type === 'allin' ? 1500 : 900);
+      setTimeout(() => this.guard(() => {
+        if (t.turnId !== turn || t.phase !== 'betting' || t.seats[t.toAct] !== p || p.leaving) return;
+        t.act(p.seat, type, amount);
+        this.proceed();
+      }), Math.max(0, pause - (Date.now() - asked)));
+    });
   }
 
   topUp(p, amount) {
@@ -250,6 +293,7 @@ export class Room {
       const wait = this.turnTime * 1000 + dealing;
       this.deadline = Date.now() + wait;
       this.after(wait + 400, () => this.timeUp(p));
+      if (p.bot) setTimeout(() => this.guard(() => { if (t.seats[t.toAct] === p && t.phase === 'betting') this.botTurn(p); }), dealing);
     } else if (t.phase === 'street-end') {
       const wait = t.allInShowdown ? PAUSE.runout : PAUSE.collect;
       this.after(wait, () => { t.nextStreet(); this.proceed(); });
@@ -261,9 +305,9 @@ export class Room {
       this.after(t.result.showdown ? PAUSE.result + extra : PAUSE.foldWin, () => { this.clearHand(); this.proceed(); });
     } else {
       // idle: deal again if the game is on and there are enough players
-      if (this.started && t.ready().length >= 2) {
+      if (this.started && this.canDeal()) {
         this.after(900, () => {
-          if (!this.started || t.ready().length < 2) return this.update();
+          if (!this.started || !this.canDeal()) return this.update();
           this.applyBlinds();
           t.startHand();
           this.proceed();
@@ -282,7 +326,7 @@ export class Room {
     t.act(p.seat, check ? 'check' : 'fold');
     this.say(`${p.name} ran out of time.`);
     // Sit out anyone who is gone, or who let the clock run out twice in a row.
-    if (!this.online(p.id) || p.timeouts >= 2) { p.sittingOut = true; p.timeouts = 0; this.say(`${p.name} is sitting out.`); }
+    if (!p.bot && (!this.online(p.id) || p.timeouts >= 2)) { p.sittingOut = true; p.timeouts = 0; this.say(`${p.name} is sitting out.`); }
     this.proceed();
   }
 
@@ -307,6 +351,10 @@ export class Room {
     for (const p of [...this.table.seats]) {
       if (!p) continue;
       if (p.leaving) this.vacate(p, false);
+      else if (p.bot) {
+        const full = config.botBuyIn * this.table.bigBlind;
+        if (p.stack < full * 0.4 && store.botBuyIn(p.id, this.code, full - p.stack)) p.stack = full;
+      }
       else if (p.stack === 0) { p.brokeSince ??= Date.now(); }
     }
   }
@@ -406,7 +454,7 @@ export class Room {
       },
       seats: t.seats.map((p) => p && {
         id: p.id, name: p.name, color: p.color, stack: p.stack, bet: p.bet,
-        inHand: p.inHand, folded: p.folded, allIn: p.allIn, action: p.lastAction,
+        bot: !!p.bot, inHand: p.inHand, folded: p.folded, allIn: p.allIn, action: p.lastAction,
         sittingOut: p.sittingOut, leaving: p.leaving, online: this.online(p.id),
         // Face-up cards only once they are really shown. Otherwise browsers
         // just learn that the player has two cards.

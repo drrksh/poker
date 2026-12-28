@@ -60,9 +60,10 @@ export function tableView(code) {
 
   function connect() {
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    socket.onopen = () => { retry = 0; offline.hidden = true; send({ t: 'join', code }); refreshWallet(); };
+    socket.onopen = () => { retry = 0; offline.hidden = true; send({ t: 'join', code }); refreshWallet(); startPing(); };
     socket.onmessage = (e) => receive(JSON.parse(e.data));
     socket.onclose = async () => {
+      stopPing();
       if (closed) return;
       offline.hidden = false;
       try { if (!(await api('GET', '/me'))) { app.user = null; return go(location.pathname); } } catch { /* server away, keep trying */ }
@@ -72,8 +73,52 @@ export function tableView(code) {
   const refreshWallet = () => void refreshUser().then(() => state && !closed && controls()).catch(() => {});
   const send = (msg) => { if (socket?.readyState === 1) socket.send(JSON.stringify(msg)); else toast('Not connected. Trying to reach the table again.', true); };
 
+  // ----- the connection meter -----
+  // Sends a tiny message every two seconds and times how long the answer takes.
+
+  let pingTimer = null, pingSeq = 0;
+  let pingSent = new Map();  // number -> when it was sent
+  let pings = [];            // the last 15 results, null for one that got lost
+  const LOST_AFTER = 5000;
+
+  function startPing() { stopPing(); pings = []; paintPing(); pingTimer = setInterval(sendPing, 2000); sendPing(); }
+  function stopPing() { clearInterval(pingTimer); pingSent = new Map(); pings = []; paintPing(); }
+  function sendPing() {
+    if (socket?.readyState !== 1) return;
+    const now = performance.now();
+    for (const [n, at] of pingSent) if (now - at > LOST_AFTER) { pingSent.delete(n); addPing(null); }
+    pingSent.set(++pingSeq, now);
+    socket.send(JSON.stringify({ t: 'ping', n: pingSeq }));
+  }
+  function gotPong(n) {
+    if (!pingSent.has(n)) return;
+    addPing(performance.now() - pingSent.get(n));
+    pingSent.delete(n);
+  }
+  function addPing(ms) { pings.push(ms); if (pings.length > 15) pings.shift(); paintPing(); }
+
+  function paintPing() {
+    const good = pings.filter((p) => p !== null);
+    const lost = pings.length - good.length;
+    const last = pings.at(-1);
+    // Jitter is how much the ping jumps from one check to the next.
+    const jitter = good.length > 1 ? good.slice(1).reduce((sum, p, i) => sum + Math.abs(p - good[i]), 0) / (good.length - 1) : 0;
+    const average = good.length ? good.reduce((a, b) => a + b, 0) / good.length : 0;
+    let bars = 0;
+    if (good.length) bars = average < 90 && jitter < 40 ? 4 : average < 180 && jitter < 80 ? 3 : average < 350 ? 2 : 1;
+    if (lost) bars = Math.min(bars, lost > 2 ? 1 : 2);
+    if (last === null) bars = 0;
+    const word = ['No answer', 'Poor connection', 'Shaky connection', 'Good connection', 'Stable connection'][bars];
+    ping.dataset.bars = bars;
+    pingText.textContent = last == null ? (pings.length ? 'Lost' : '...') : `${Math.max(1, Math.round(last))} ms`;
+    const details = good.length ? `${word}. Average ${Math.round(average)} ms, varies by ${Math.round(jitter)} ms, ${lost} of the last ${pings.length} checks lost.` : 'Checking the connection.';
+    ping.title = details;
+    ping.setAttribute('aria-label', details);
+  }
+
   function receive(msg) {
     switch (msg.t) {
+      case 'pong': return gotPong(msg.n);
       case 'state': return show(msg);
       case 'history':
         chatList.replaceChildren(...msg.chat.map(chatLine));
@@ -119,8 +164,11 @@ export function tableView(code) {
   const print = h('div', { class: 'print', 'aria-hidden': 'true' });
   const rail = h('div', { class: 'rail' }, h('div', { class: 'felt' }, h('div', { class: 'line' })));
   const stage = h('main', { class: 'stage' });
+  const pingText = h('span', {}, '...');
+  const ping = h('button', { class: 'ping', type: 'button', 'data-bars': '0', onclick: () => toast(ping.title) },
+    h('span', { class: 'bars', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')), pingText);
   const field = h('div', { class: 'field-area' }, rail, print, potBox, board, status, disc);
-  stage.append(field);
+  stage.append(field, ping);
   const dock = h('footer', { class: 'dock' });
 
   const chatList = h('div', { class: 'lines', role: 'log', 'aria-label': 'Chat' });
@@ -196,7 +244,7 @@ export function tableView(code) {
         hole: h('div', { class: 'hole' }), bet: h('div', { class: 'bet', hidden: true }), faceKey: '', holeKey: '', betKey: '',
       };
       s.pod = h('div', { class: 'pod', hidden: true }, s.hole, h('div', { class: 'plate' }, s.avatar, h('div', { class: 'label' }, s.name, s.stack)), s.tag);
-      s.empty = h('button', { class: 'empty-seat', type: 'button', onclick: () => openSit(i) }, h('span', {}, 'Sit here'));
+      s.empty = h('button', { class: 'empty-seat', type: 'button', onclick: () => (state.you.seat >= 0 ? send({ t: 'addbot', seat: i }) : openSit(i)) }, h('span', {}, 'Sit here'));
       s.el = h('div', { class: 'seat' }, s.empty, s.pod);
       field.append(s.el, s.bet);
       return s;
@@ -233,7 +281,7 @@ export function tableView(code) {
       s.el.classList.toggle('me', i === state.you.seat);
       put(s.el, x, y);
       let bx = x + (layout.cx - x) * layout.bet, by = y + (layout.cy - y) * layout.bet;
-      if (n === 0) { bx = tall ? layout.cx : layout.cx - 122; by = y - (tall ? 126 : 78); }
+      if (n === 0) { bx = tall ? layout.cx : layout.cx - 122; by = y - (tall ? 144 : 78); }
       else if (!tall && y < layout.cy - 150) by = y + 62;
       else if (tall) {
         bx = x + (layout.cx - x) * 0.42; by = y + (y < layout.cy - 60 ? 52 : y > layout.cy + 90 ? -92 : 50);
@@ -256,8 +304,9 @@ export function tableView(code) {
     const mine = i === state.you.seat;
     s.pod.hidden = !p;
     s.empty.hidden = !!p;
-    s.empty.disabled = state.you.seat >= 0;
-    s.empty.firstChild.textContent = state.you.seat >= 0 ? 'Open' : 'Sit here';
+    const seated = state.you.seat >= 0, host = state.room.hostId === app.user.id;
+    s.empty.disabled = seated && !host;
+    s.empty.firstChild.textContent = !seated ? 'Sit here' : host ? 'Add bot' : 'Open';
     if (!p) { s.bet.hidden = true; s.hole.replaceChildren(); s.holeKey = s.betKey = s.faceKey = ''; return; }
 
     const over = state.hand.phase === 'over';
@@ -268,8 +317,8 @@ export function tableView(code) {
     s.pod.classList.toggle('away', !p.online);
     s.pod.classList.toggle('won', wins > 0);
 
-    const faceKey = `${p.color}|${p.name}`;
-    if (faceKey !== s.faceKey) { s.faceKey = faceKey; s.avatar.replaceChildren(chipFace(p.color, p.name), s.ring); s.name.textContent = p.name; }
+    const faceKey = `${p.color}|${p.name}|${p.bot}`;
+    if (faceKey !== s.faceKey) { s.faceKey = faceKey; s.avatar.replaceChildren(chipFace(p.color, p.name, p.bot), s.ring); s.name.replaceChildren(p.name, p.bot ? h('small', {}, 'bot') : ''); }
     s.stack.textContent = p.stack === 0 && !p.allIn ? 'No chips' : fmt(p.stack);
 
     // The small label: what the player just did, or why they are not playing.
@@ -345,11 +394,13 @@ export function tableView(code) {
         out.push(h('p', { class: 'winner' }, h('b', {}, `${name} ${fmt(t.sum)}`), t.hand && h('span', {}, t.hand)));
       }
     } else if (hand.phase === 'idle') {
-      const ready = state.seats.filter((p) => p && !p.sittingOut && p.stack > 0).length;
+      const playing = state.seats.filter((p) => p && !p.sittingOut && p.stack > 0);
+      const ready = playing.some((p) => !p.bot) ? playing.length : 0; // bots do not play among themselves
       const isHost = room.hostId === app.user.id;
       if (!room.started) {
         if (ready < 2) out.push(h('p', {}, ready ? 'One more player and you can start.' : 'Take a seat to get going.'),
-          h('button', { class: 'btn ivory', type: 'button', onclick: openInvite }, 'Invite friends'));
+          h('div', { class: 'row' }, h('button', { class: 'btn ivory', type: 'button', onclick: openInvite }, 'Invite friends'),
+            isHost && you.seat >= 0 && h('button', { class: 'btn', type: 'button', onclick: () => send({ t: 'addbot' }) }, 'Fill with bots')));
         else if (isHost || (!room.hostOnline && you.seat >= 0)) out.push(h('button', { class: 'btn big', type: 'button', onclick: () => send({ t: 'start' }) }, 'Start game'));
         else out.push(h('p', {}, `Waiting for ${room.hostName} to start.`));
       } else out.push(h('p', {}, ready < 2 ? 'Waiting for another player.' : 'Shuffling.'));
@@ -620,6 +671,7 @@ export function tableView(code) {
     const { room, seats: list } = state;
     const pick = (name, options, selected) => h('div', { class: 'choice' }, options.map(([v, text]) => h('label', {}, h('input', { type: 'radio', name, value: String(v), checked: v === selected }), h('span', {}, text))));
     const others = list.filter((p) => p && p.id !== app.user.id);
+    const bots = others.filter((p) => p.bot).length, free = list.filter((p) => !p).length;
     const form = h('form', {
       class: 'amount', onsubmit: (e) => {
         e.preventDefault();
@@ -634,9 +686,15 @@ export function tableView(code) {
     h('div', { class: 'row end' },
       h('button', { class: 'btn quiet', type: 'button', onclick: () => { send({ t: room.started ? 'pause' : 'start' }); d.close(); } }, room.started ? 'Pause after this hand' : 'Start game'),
       h('button', { class: 'btn', type: 'submit' }, 'Save')));
-    const d = dialog('Host', [form, others.length > 0 && h('div', { class: 'kick' }, h('h3', {}, 'Players'), others.map((p) => h('div', { class: 'row' }, h('span', {}, p.name),
+    const d = dialog('Host', [form, h('div', { class: 'kick' }, h('h3', {}, 'Bots'),
+      h('p', { class: 'hint' }, `The house pays for their chips. ${bots ? `${bots} at the table now.` : 'They play when at least one person is in the game.'}`),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', type: 'button', disabled: !free || bots >= 9, onclick: () => { send({ t: 'addbot' }); d.close(); } }, 'Fill empty seats'),
+        bots > 0 && h('button', { class: 'btn quiet small', type: 'button', onclick: () => { send({ t: 'clearbots' }); d.close(); } }, 'Remove all bots'))),
+    others.length > 0 && h('div', { class: 'kick' }, h('h3', {}, 'Players'), others.map((p) => h('div', { class: 'row' }, h('span', {}, p.name),
       h('button', {
         class: 'btn quiet small', type: 'button', onclick: async () => {
+          if (p.bot) { send({ t: 'kick', userId: p.id }); d.close(); return; }
           if (await confirmBox(`Move ${p.name} off the table?`, 'Their chips go back to their wallet. They can still watch and sit down again.', 'Move off')) { send({ t: 'kick', userId: p.id }); d.close(); }
         },
       }, 'Move off'))))]);
@@ -657,6 +715,7 @@ export function tableView(code) {
     el: h('div', { class: 'table-page' }, bar, offline, stage, dock, side, live),
     cleanup() {
       closed = true;
+      stopPing();
       clearInterval(tickTimer);
       resizer.disconnect();
       removeEventListener('keydown', onKey);

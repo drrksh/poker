@@ -20,6 +20,9 @@ export const config = {
   minBuyIn: 20,              // buy-in limits, counted in big blinds
   maxBuyIn: 200,
 
+  botBuyIn: 100,             // big blinds a bot brings, and goes back to when it runs low
+  botThinkMs: 1200,          // longest a bot thinks about one hard decision
+
   awayMinutes: 5,            // stand a player up after being disconnected this long
   brokeMinutes: 5,           // or after sitting with no chips this long
   roomDays: 60,              // forget rooms nobody has opened for this long

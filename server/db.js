@@ -94,6 +94,11 @@ db.exec(`
   );
 `);
 
+// Databases made before bots existed do not have this column yet.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'is_bot')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0');
+}
+
 const cache = new Map();
 const q = (sql) => {
   if (!cache.has(sql)) cache.set(sql, db.prepare(sql));
@@ -207,6 +212,20 @@ export function buyIn(userId, room, amount) {
   });
 }
 
+// Bots have an account like everyone else, so their hands are recorded too. The
+// name starts with a sign that people can not use, and no password ever matches.
+export function botUser(name) {
+  const key = `#${name}`;
+  q('INSERT OR IGNORE INTO users (name, pass_hash, color, wallet, created_at, is_bot) VALUES (?, ?, 0, 0, ?, 1)').run(key, decoyHash, Date.now());
+  return findUser(key);
+}
+// The house pays for its bots whenever their own wallet is short.
+export function botBuyIn(id, room, amount) {
+  const missing = amount - getUser(id).wallet;
+  if (missing > 0) giveChips(id, missing, 'house');
+  return buyIn(id, room, amount);
+}
+
 function cashOutInside(userId, room, chips) {
   q('DELETE FROM table_chips WHERE room_code = ? AND user_id = ?').run(room, userId);
   if (chips > 0) {
@@ -244,7 +263,7 @@ export function saveHand({ room, handNo, board, pot, players }) {
 
 export const leaderboard = () => q(`
   SELECT id, name, color, winnings, hands, hands_won AS handsWon, biggest_pot AS biggestPot, refills
-  FROM users WHERE hands > 0 ORDER BY winnings DESC, hands DESC LIMIT 100`).all();
+  FROM users WHERE hands > 0 AND NOT is_bot ORDER BY winnings DESC, hands DESC LIMIT 100`).all();
 
 export const recentHands = (userId, limit = 30) => q(`
   SELECT h.id, h.room_code AS code, h.room_name AS room, h.hand_no AS handNo, h.board, h.pot, h.ended_at AS at,

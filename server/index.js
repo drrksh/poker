@@ -10,9 +10,11 @@ import { WebSocketServer } from 'ws';
 import { config } from './config.js';
 import { RuleError } from './table.js';
 import { Room } from './room.js';
+import { warmUp } from './bots.js';
 import * as store from './db.js';
 
 store.returnTableChips();
+warmUp();
 
 // ----- rooms that are open right now -----
 
@@ -33,7 +35,7 @@ const roomInfo = (row, viewerId) => {
   return {
     code: row.code, name: row.name, host: row.host_name ?? store.getUser(row.host_id).name,
     smallBlind: row.small_blind, bigBlind: row.big_blind, maxSeats: row.max_seats, turnTime: row.turn_time,
-    seated: seats.map((p) => ({ name: p.name, color: p.color })),
+    seated: seats.map((p) => ({ name: p.name, color: p.color, bot: !!p.bot })),
     mine: row.host_id === viewerId,
   };
 };
@@ -279,6 +281,7 @@ function connect(ws, user) {
     try {
       const msg = JSON.parse(data);
       if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'ping') return client.send({ t: 'pong', n: Number(msg.n) || 0 }); // for the connection meter
       if (msg.t === 'join') {
         const room = openRoom(cleanCode(msg.code));
         if (!room) return client.send({ t: 'closed', message: 'This table does not exist any more.' });
