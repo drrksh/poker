@@ -67,14 +67,14 @@ export function dialog(title, content, { wide = false } = {}) {
   return el;
 }
 
-export function confirmBox(title, text, yes) {
+export function confirmBox(title, text, yes, { danger = true } = {}) {
   return new Promise((resolve) => {
     let answer = false;
     const d = dialog(title, [
-      h('p', {}, text),
+      typeof text === 'string' ? h('p', {}, text) : text,
       h('div', { class: 'row end' },
         h('button', { class: 'btn quiet', type: 'button', onclick: () => d.close() }, 'Cancel'),
-        h('button', { class: 'btn danger', type: 'button', onclick: () => { answer = true; d.close(); } }, yes)),
+        h('button', { class: danger ? 'btn danger' : 'btn', type: 'button', onclick: () => { answer = true; d.close(); } }, yes)),
     ]);
     d.addEventListener('close', () => resolve(answer));
   });
@@ -115,44 +115,6 @@ export const cardRow = (codes) => h('span', { class: 'card-row' }, codes.split('
 // ----- chips -----
 
 export const CHIP_COLORS = ['#c81e3a', '#1f57b8', '#1c8a4d', '#26222b', '#6b2fa0', '#d9651a', '#d1488a', '#128a96', '#c99400', '#775440'];
-
-// A player's own chip, with their initials on it.
-export function chipFace(color, name = '', bot = false) {
-  const words = name.trim().split(/[\s_.-]+/).filter(Boolean);
-  const letters = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '').slice(0, 2)).toUpperCase();
-  const el = svg(`<svg viewBox="0 0 64 64">
-    <circle cx="32" cy="32" r="31" fill="${CHIP_COLORS[color] ?? CHIP_COLORS[0]}"/>
-    <path d="M32 1v10M32 53v10M1 32h10M53 32h10M10.100 10.100l7 7M46.900 46.900l7 7M53.900 10.100l-7 7M17.100 46.900l-7 7" stroke="#fbf3df" stroke-width="8.500"/>
-    <circle cx="32" cy="32" r="21.500" fill="${CHIP_COLORS[color] ?? CHIP_COLORS[0]}"/>
-    <circle cx="32" cy="32" r="21.500" fill="none" stroke="#fbf3df" stroke-width="1.400" stroke-dasharray="2.600 2.200"/>
-    <text x="32" y="39" text-anchor="middle" font-size="19" font-weight="700" fill="#fbf3df"></text></svg>`, 'chip-face');
-  if (bot) { // a small robot instead of initials
-    el.querySelector('text').remove();
-    el.insertAdjacentHTML('beforeend', `<g fill="#fbf3df"><path d="M31 17h2v5h-2z"/><circle cx="32" cy="16.500" r="2.400"/><rect x="20" y="22" width="24" height="18" rx="5"/><path d="M26 42h12v3H26z"/></g><g fill="${CHIP_COLORS[color] ?? CHIP_COLORS[0]}"><circle cx="27" cy="29.500" r="2.800"/><circle cx="37" cy="29.500" r="2.800"/><path d="M27 34.500h10v2H27z"/></g>`);
-  } else el.querySelector('text').textContent = letters;
-  return el;
-}
-
-const VALUES = [[5000, '#d9651a'], [1000, '#d6a01d'], [500, '#6b2fa0'], [100, '#26222b'], [25, '#1c8a4d'], [5, '#c81e3a'], [1, '#d8d0bd']];
-
-// A stack of chips worth `amount`, seen from the side.
-export function chipStack(amount, most = 7) {
-  const chips = [];
-  let left = amount;
-  for (const [value, color] of VALUES) {
-    while (left >= value && chips.length < most) { chips.push(color); left -= value; }
-  }
-  const top = 13, step = 6.500;
-  const height = top + 7 + chips.length * step;
-  const parts = chips.map((color, i) => {
-    const y = height - 9 - (i + 1) * step + step;
-    return `<path d="M2 ${y - 5}v5a18 7 0 0 0 36 0v-5Z" fill="${color}"/><path d="M8 ${y - .5}v5M20 ${y + 2}v5M32 ${y - .5}v5" stroke="#fbf3df" stroke-width="4.500"/>
-      <ellipse cx="20" cy="${y - 5}" rx="18" ry="7" fill="${color}" stroke="rgba(0,0,0,.35)" stroke-width=".8"/>`;
-  });
-  const topY = height - 9 - (chips.length - 1) * step - 5;
-  parts.push(`<ellipse cx="20" cy="${topY}" rx="11.500" ry="4" fill="none" stroke="#fbf3df" stroke-width="1.300" stroke-dasharray="3 2"/>`);
-  return svg(`<svg viewBox="0 0 40 ${height}" style="--h:${height}">${parts.join('')}</svg>`, 'chip-stack');
-}
 
 export const coin = () => svg('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11.500" fill="#e0ae4a"/><path d="M12 .5v4M12 19.500v4M.5 12h4M19.500 12h4M3.900 3.900l2.800 2.800M17.300 17.300l2.800 2.800M20.100 3.900l-2.800 2.800M6.700 17.300l-2.800 2.800" stroke="#21090f" stroke-width="3"/><circle cx="12" cy="12" r="6.500" fill="none" stroke="#21090f" stroke-width="1.200"/></svg>', 'coin');
 export const chips = (n) => h('span', { class: 'chips' }, coin(), fmt(n));

@@ -38,7 +38,7 @@ test('accounts', async () => {
   await assert.rejects(other.call('POST', '/login', { name: 'Player 0', password: 'wrong-pass' }), /wrong/);
   await assert.rejects(other.call('GET', '/rooms'), /Sign in/);
   assert.equal((await other.call('POST', '/login', { name: 'PLAYER 0', password: 'secret-pass' })).name, 'Player 0');
-  await assert.rejects(bots[1].call('POST', '/refill', {}), /under 1000/);
+  await assert.rejects(bots[1].call('POST', '/refill', {}), /fewer than 1,000/);
 });
 
 test('ten players fill a table and play', { timeout: 100000 }, async () => {
@@ -135,8 +135,8 @@ test('the house refills a broke player once', async () => {
   await b.signup();
   execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/admin.js', 'chips', 'Broke', '-9500'], { env: { ...process.env, DB_FILE: dbFile } });
   assert.equal((await b.call('GET', '/me')).canRefill, true);
-  assert.equal((await b.call('POST', '/refill', {})).wallet, 5000);
-  await assert.rejects(b.call('POST', '/refill', {}), /under 1000/);
+  assert.equal((await b.call('POST', '/refill', {})).wallet, 2000);
+  await assert.rejects(b.call('POST', '/refill', {}), /for today/);
 });
 
 test('the host adds bots, they play, and they go when told to', { timeout: 260000 }, async () => {
@@ -178,9 +178,40 @@ test('the host adds bots, they play, and they go when told to', { timeout: 26000
 });
 
 test('the server answers pings', async () => {
-  const b = bots[0];
+  const b = new Bot(base, 'Pinger');
+  await b.signup();
+  await b.join((await b.call('POST', '/rooms', { name: 'p', blinds: 0, maxSeats: 2, turnTime: 15 })).code);
   let answer;
   b.ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'pong') answer = m.n; });
   b.send({ t: 'ping', n: 7 });
   await until(() => answer === 7, 3000);
+});
+
+test('the shop and the market over HTTP', async () => {
+  const b = new Bot(base, 'Shopper');
+  await assert.rejects(b.call('GET', '/shop'), { status: 401 });
+  await assert.rejects(b.call('POST', '/market/buy', { asset: 'TEA', chips: 100, price: 1 }), { status: 401 });
+  await b.signup();
+  await assert.rejects(b.call('POST', '/shop/buy', { id: 'avatar-crown' }), { status: 400 });
+  const { user, shop } = await b.call('POST', '/shop/buy', { id: 'title-tea', price: 1, userId: 1 }); // extra fields change nothing
+  assert.equal(user.wallet, 9500); assert.equal(shop.look.title, 'title-tea');
+  await assert.rejects(b.call('POST', '/shop/buy', { id: 'title-tea' }), /already own/);
+  // Two clicks at the same moment pay once.
+  const twice = await Promise.allSettled([1, 2, 3].map(() => b.call('POST', '/shop/buy', { id: 'avatar-cat' })));
+  assert.equal(twice.filter((r) => r.status === 'fulfilled').length, 1);
+  const m = await b.call('GET', '/market');
+  assert.equal(m.wallet, 7500);
+  await assert.rejects(b.call('POST', '/market/buy', { asset: 'TEA', chips: 100, price: 1 }), { status: 409 });
+  // An order in the second when the price changes is refused and has to be sent again.
+  const send = async (path, body) => { for (;;) { const now = await b.call('GET', '/market'); try { return await b.call('POST', path, { ...body, price: now.assets[0].price }); } catch (err) { if (err.status !== 409) throw err; } } };
+  const after = await send('/market/buy', { asset: 'TEA', chips: 1000 });
+  assert.equal(after.wallet, 6500);
+  const sold = await send('/market/sell', { asset: 'TEA', part: 100 });
+  assert.ok(sold.wallet < 7500 && sold.wallet > 7450);
+  await assert.rejects(b.call('POST', '/market/deposit', { chips: 99999 }), { status: 400 });
+  assert.equal((await b.call('POST', '/market/deposit', { chips: 5000 })).deposit.amount, 5000);
+  assert.equal((await b.call('GET', '/me')).invested, 5000);
+  const card = await b.call('GET', `/player?id=${user.id}`);
+  assert.equal(card.title, 'On a tea break'); assert.equal(card.wallet, undefined, 'what others own is private');
+  for (const page of ['/shop', '/market']) assert.match(await (await fetch(base + page)).text(), /id="app"/);
 });

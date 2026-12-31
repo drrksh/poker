@@ -30,13 +30,15 @@ export function warmUp() { if (!worker && restarts < 20) start(); }
 
 // Picks an action for the player whose turn it is. The question holds the
 // player's own two cards and what everybody can see, never anyone else's cards.
-export function think(table) {
+export function think(table, shoveShare = () => 0) {
   const p = table.seats[table.toAct];
   const o = table.options(p.seat);
   warmUp();
   // With several tables waiting, everyone gets a little less time.
   const ms = Math.max(120, config.botThinkMs / (1 + waiting.size));
-  const question = { id: nextId++, history: table.history, now: table.snapshot(), cards: p.cards, board: table.board, ms };
+  const now = table.snapshot();
+  const shoves = now.players.map((o) => shoveShare(table.seats[o.seat])); // habits everyone at the table has seen
+  const question = { id: nextId++, history: table.history, now, cards: p.cards, board: table.board, ms, shoves };
   return new Promise((resolve) => {
     const answer = (msg) => { clearTimeout(timer); waiting.delete(question.id); resolve(toMove(msg, o, table)); };
     const timer = setTimeout(answer, 9000, { error: 'too slow' });

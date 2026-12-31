@@ -34,12 +34,13 @@ function writeState(out, at, s) {
   out[at + 85] = s.to ?? 0;
 }
 
-parentPort.on('message', ({ id, history, now, cards, board, ms }) => {
+parentPort.on('message', ({ id, history, now, cards, board, ms, shoves }) => {
   try {
     const past = history.slice(-MAX_STEPS);
     const ints = new Int32Array(brain.memory.buffer, steps, (MAX_STEPS + 1) * INTS); // memory can grow, so look it up each time
     [...past, now].forEach((s, i) => writeState(ints, i * INTS, s));
     new Uint8Array(brain.memory.buffer, boardAt, 5).set(board);
+    for (let i = 0; i < 10; i++) brain.set_shoves(i, shoves?.[i] ?? 0);
     const t = performance.now();
     const action = brain.decide(steps, past.length, cards[0], cards[1], boardAt, ms);
     parentPort.postMessage({ id, action, to: brain.raise_amount(), rounds: brain.rounds(), took: performance.now() - t });

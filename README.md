@@ -29,3 +29,10 @@ VANTA's Caddy already holds ports 80 and 443, so use this instead of `setup.sh`:
 
 Run it again after updating Side Pot or rebuilding VANTA.
 Admin: `sudo docker exec side-pot node scripts/admin.js users`
+
+## Updating in Docker, with a backup
+
+    git pull
+    sudo bash scripts/docker.sh update ./setup-beside-vanta.sh
+
+Bot chat is optional and needs a free key: `sudo bash scripts/docker.sh key groq` (or `key gemini`).

@@ -90,6 +90,52 @@ static int pick(float *o, int n) { // drops very rare actions, then draws one
 
 static int GUARD = 1;
 static int deepest(const State *s, int p) { int m = 0; for (int i = 0; i < s->n; i++) if (i != p && !s->folded[i]) m = imax(m, s->stack[i] + s->bet[i]); return m; }
+// ----- players who shove or raise huge far too often -----
+// The trained strategy assumes that a shove means a strong hand. Against somebody
+// who shoves all the time that folds too much, so the server passes along how often
+// each player has shoved lately, and the bot calls by its real chances.
+static float JAM[MAXP];                 // share of hands this seat shoved or opened huge, 0 when unknown
+static uint8_t ORDER[169]; static float UPTO[169]; static int orderReady; // classes, best first
+static uint64_t MCR = 0x1234567887654321ull;
+static int fresh(uint64_t *u) { int c; do c = rndi(&MCR, 52); while (*u >> c & 1); *u |= 1ull << c; return c; }
+// Chance to win against one random hand out of the best `share` of all hands.
+static float versus(int hand, float share, int trials) {
+  static uint8_t in[169]; if (share < 1) for (int i = 0; i < 169; i++) in[ORDER[i]] = i == 0 || UPTO[i - 1] < share;
+  float w = 0; int n = 0;
+  while (n < trials) {
+    uint64_t u = 1ull << H1[hand] | 1ull << H2[hand]; int a = fresh(&u), b = fresh(&u), o = hidx(a, b);
+    if (share < 1 && !in[preflop_class(o)]) continue;
+    uint8_t bd[5]; for (int i = 0; i < 5; i++) bd[i] = fresh(&u);
+    unsigned x = eval_cards(bd, hand), y = eval_cards(bd, o); w += x > y ? 1 : x == y ? .5f : 0; n++;
+  }
+  return w / trials;
+}
+static void order_hands(void) {
+  float e[169] = { 0 }; int cnt[169] = { 0 }, rep[169]; for (int h = 0; h < HANDS; h++) { int c = preflop_class(h); cnt[c]++; rep[c] = h; }
+  for (int c = 0; c < 169; c++) { e[c] = versus(rep[c], 1, 1500); ORDER[c] = c; }
+  for (int i = 1; i < 169; i++) for (int j = i; j && e[ORDER[j]] > e[ORDER[j - 1]]; j--) { int t = ORDER[j]; ORDER[j] = ORDER[j - 1]; ORDER[j - 1] = t; }
+  float sum = 0; for (int i = 0; i < 169; i++) UPTO[i] = sum += cnt[ORDER[i]] / 1326.f;
+  orderReady = 1;
+}
+// CALL, FOLD or ALLIN, or -1 when this is not a case for the rule.
+static int answer_shove(const State *s, int p, int hand) {
+  int a = s->streetAggr; if (s->street || a < 0 || JAM[a] < .12f || (!s->allin[a] && (s->raises != 1 || s->curBet < 4.5f * s->bb))) return -1;
+  int owe = imin(s->curBet - s->bet[p], s->stack[p]), behind = 0, callers = 0;
+  for (int i = 0; i < s->n; i++) if (i != p && i != a && !s->folded[i]) { if (s->vol[i] && s->bet[i] >= s->curBet) callers++; else if (!s->allin[i]) behind++; }
+  if (callers) return -1;
+  if (!orderReady) order_hands();
+  float share = JAM[a] > .95f ? .95f : JAM[a];
+  if (!s->allin[a]) { // a huge raise with money behind: with short stacks, all in or nothing
+    int eff = imin(s->total[p] + s->stack[p], s->total[a] + s->stack[a]), rest = 0;
+    if (eff > 45 * s->bb) return -1;
+    for (int i = 0; i < s->n; i++) if (i != p && i != a) rest += s->total[i];
+    return versus(hand, share, 1500) > (eff - s->total[p]) / (float)(2 * eff + rest) + .02f + .03f * behind ? ALLIN : FOLD;
+  }
+  int dead = 0; for (int i = 0; i < s->n; i++) if (i != p) dead += imin(s->total[i], s->total[p] + owe); // what can really be won
+  float need = owe / (float)(dead + s->total[p] + owe) + .02f + .03f * behind;
+  return versus(hand, share, 1500) > need ? CALL : FOLD;
+}
+
 static int lastIts; // for tests: how many rounds the live solver managed
 // Chooses for the player to act in *cur, who holds `hand`. ms = 0 turns the live solver off.
 static int bot_act(const Step *st, int n, const State *cur, int hand, const uint8_t *board, double ms, int *amount) {
@@ -110,6 +156,7 @@ static int bot_act(const Step *st, int n, const State *cur, int hand, const uint
       if (sum > 0) { for (int a = 0; a < na; a++) q[a] /= sum; int a = pick(q, na), k = SV.nd[0].kind[a]; *amount = SV.nd[0].to[a]; if (k == ALLIN && *amount < cur->bet[p] + cur->stack[p]) return R2; return k; }
     }
   }
+  int fixed = answer_shove(cur, p, hand); if (fixed == ALLIN && !(mask >> ALLIN & 1)) fixed = CALL; if (fixed == ALLIN) *amount = to[ALLIN]; if (fixed >= 0) return fixed;
   float q[NA]; int b = BK[cur->street][hand]; if (!(mask >> ALLIN & 1)) to[ALLIN] = 0;
   if (!policy(cur->street, situation(cur, p), b, mask, q)) {
     // Never trained and nothing close: call with a decent hand at a fair price.

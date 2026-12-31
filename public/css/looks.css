@@ -1,0 +1,55 @@
+/* What the shop sells: cloths (cloth-), table edges (rail-) and name styles (name-).
+   Sizes use --u, one table unit, so patterns scale with the table. */
+
+.cloth-navy .felt { --c1: #2a4a86; --c2: #17305f; --c3: #0b1a38; }
+.cloth-plum .felt { --c1: #7a3a78; --c2: #54224f; --c3: #2d0f2c; }
+.cloth-rust .felt { --c1: #c4632b; --c2: #97451a; --c3: #55240c; }
+.cloth-slate .felt { --c1: #5d6a72; --c2: #414c54; --c3: #22292e; }
+.cloth-navy .felt, .cloth-plum .felt, .cloth-rust .felt, .cloth-slate .felt { background: radial-gradient(ellipse at 50% 42%, var(--c1), var(--c2) 42%, var(--c3) 100%); }
+
+.cloth-pinstripe .felt { background: repeating-linear-gradient(90deg, rgba(224, 174, 74, .22) 0 calc(var(--u) * 1.5), transparent calc(var(--u) * 1.5) calc(var(--u) * 22)), radial-gradient(ellipse at 50% 42%, #2f3340, #1d202a 50%, #0e1016); }
+.cloth-check .felt { background: radial-gradient(ellipse at 50% 42%, transparent 35%, rgba(0, 0, 0, .5)), conic-gradient(#6b2230 25%, #54182a 0 50%, #6b2230 0 75%, #54182a 0) center / calc(var(--u) * 76) calc(var(--u) * 76); }
+.cloth-lotus .felt { background:
+  radial-gradient(ellipse at 50% 42%, transparent 30%, rgba(0, 22, 28, .6)),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'%3E%3Cg fill='%2321776a'%3E%3Cpath d='M42 48a24 11 0 1 0 1 0l-1 11ZM118 122a27 12 0 1 0 1 0l-1 12ZM124 34a15 7 0 1 0 1 0l-1 7Z'/%3E%3C/g%3E%3Cg transform='translate(46 48)' fill='%23f3a9c4'%3E%3Cpath d='M0 0q-9-7 0-19 9 12 0 19Z'/%3E%3Cpath d='M-1 0q-13-3-13-14 11 2 13 14ZM1 0q13-3 13-14-11 2-13 14Z' fill='%23e07ea3'/%3E%3C/g%3E%3Cg transform='translate(112 124) scale(.8)' fill='%23fbe3ec'%3E%3Cpath d='M0 0q-9-7 0-19 9 12 0 19Z'/%3E%3Cpath d='M-1 0q-13-3-13-14 11 2 13 14ZM1 0q13-3 13-14-11 2-13 14Z' fill='%23f3a9c4'/%3E%3C/g%3E%3C/svg%3E") center / calc(var(--u) * 170), #115a62; }
+.cloth-stars .felt { background:
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240' fill='%23fff'%3E%3Ccircle cx='20' cy='30' r='1.500'/%3E%3Ccircle cx='76' cy='14' r='1'/%3E%3Ccircle cx='130' cy='52' r='2'/%3E%3Ccircle cx='196' cy='24' r='1.200'/%3E%3Ccircle cx='224' cy='92' r='1.600'/%3E%3Ccircle cx='48' cy='104' r='1.200'/%3E%3Ccircle cx='104' cy='132' r='1'/%3E%3Ccircle cx='168' cy='118' r='1.300'/%3E%3Ccircle cx='28' cy='178' r='1.900'/%3E%3Ccircle cx='88' cy='206' r='1.300'/%3E%3Ccircle cx='150' cy='190' r='1'/%3E%3Ccircle cx='206' cy='172' r='2.100' fill='%23ffe6a8'/%3E%3Ccircle cx='232' cy='224' r='1'/%3E%3Cpath d='M130 52 168 118 206 172 150 190Z' fill='none' stroke='%23b9c8ff' stroke-width='.5' opacity='.6'/%3E%3C/svg%3E") center / calc(var(--u) * 260),
+  radial-gradient(ellipse at 50% 42%, #24306b, #141b45 50%, #070a20); }
+.cloth-aurora .felt { background:
+  radial-gradient(ellipse 60% 26% at 30% 28%, rgba(87, 242, 176, .6), transparent), radial-gradient(ellipse 55% 24% at 68% 40%, rgba(82, 190, 255, .5), transparent),
+  radial-gradient(ellipse 50% 22% at 46% 66%, rgba(190, 104, 255, .5), transparent), linear-gradient(#08142e, #0d2340 60%, #06101f); }
+.cloth-brocade .felt { background: radial-gradient(ellipse at 50% 42%, transparent 30%, rgba(20, 0, 6, .55)),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23d8a63f' stroke-width='2'%3E%3Cpath d='M50 6q22 22 0 44-22-22 0-44ZM50 50q22 22 0 44-22-22 0-44ZM0 50q22-22 44 0-22 22-44 0ZM56 50q22-22 44 0-22 22-44 0Z'/%3E%3Cpath d='M50 18q9 10 0 20-9-10 0-20ZM50 62q9 10 0 20-9-10 0-20Z' fill='%23d8a63f'/%3E%3Ccircle cx='50' cy='50' r='4' fill='%23f6d98c'/%3E%3Ccircle cx='0' cy='0' r='9'/%3E%3Ccircle cx='100' cy='0' r='9'/%3E%3Ccircle cx='0' cy='100' r='9'/%3E%3Ccircle cx='100' cy='100' r='9'/%3E%3C/svg%3E") center / calc(var(--u) * 88), #6d0f26; }
+
+/* The printed name and line in the middle have to suit any cloth. */
+.rail[class*=cloth-] ~ .print { color: rgba(251, 243, 223, .2); }
+.rail[class*=cloth-] .line { border-color: rgba(251, 243, 223, .35); }
+
+.rail-walnut { background: repeating-linear-gradient(94deg, rgba(40, 18, 6, .35) 0 calc(var(--u) * 3), transparent calc(var(--u) * 3) calc(var(--u) * 11)), linear-gradient(#8a5630, #4b2a12 50%, #6d4122); }
+.rail-ivory { background: linear-gradient(#fbf3df, #cbb994 50%, #e8dabb); }
+.rail-copper { background: radial-gradient(circle at 35% 30%, rgba(255, 226, 196, .55), transparent 55%) 0 0 / calc(var(--u) * 15) calc(var(--u) * 15), linear-gradient(#d98351, #8a4522 50%, #b9653a); }
+.rail-marble { background: linear-gradient(115deg, transparent 46%, rgba(255, 255, 255, .5) 47%, transparent 48.500%) 0 0 / calc(var(--u) * 190) calc(var(--u) * 140), linear-gradient(62deg, transparent 60%, rgba(255, 255, 255, .28) 61%, transparent 62%) 0 0 / calc(var(--u) * 120) calc(var(--u) * 170), linear-gradient(#2f2f36, #101014 50%, #26262c); }
+.rail-neon { background: #14041f; }
+.rail-neon .felt { box-shadow: 0 0 0 calc(var(--u) * 4) #ff5fc8, 0 0 calc(var(--u) * 16) calc(var(--u) * 6) rgba(255, 60, 190, .75), inset 0 0 calc(var(--u) * 36) rgba(0, 0, 0, .55); }
+.rail-peacock { background: radial-gradient(circle at 50% 55%, #10204f 14%, #1aa3a0 15% 28%, #d9a93c 29% 38%, #0f6b4f 39% 58%, transparent 59%) 0 0 / calc(var(--u) * 26) calc(var(--u) * 26), #0a4538; }
+
+/* ----- names. The second colour is used on light backgrounds. ----- */
+.name-slant { font-style: italic; font-weight: 700; transform-origin: left; }
+.name-mint { color: #8ff0c0; }
+.name-sign { font-family: var(--sign); font-weight: 400; letter-spacing: .01em; }
+.name-gold { color: #ffd25e; text-shadow: 0 1px 0 #7d5310; }
+.name-ember { color: #ffa14a; text-shadow: 0 0 .5em rgba(255, 90, 20, .95); }
+.name-prism { background: linear-gradient(90deg, #ff9db0, #ffd98a, #a4f0b4, #9fd4ff, #d9b6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.acting .name-mint, .paper .name-mint, .sheet .name-mint { color: #0b6a45; }
+.acting .name-gold, .paper .name-gold, .sheet .name-gold { color: #865300; text-shadow: none; }
+.acting .name-ember, .paper .name-ember, .sheet .name-ember { color: #ad3503; text-shadow: none; }
+.acting .name-prism, .paper .name-prism, .sheet .name-prism { background-image: linear-gradient(90deg, #a3102a, #8a5a00, #0d6b3e, #1f57b8, #6b2fa0); }
+
+.portrait { position: relative; display: inline-block; flex: none; width: 2.625rem; aspect-ratio: 1; }
+.portrait .chip-face { width: 100%; }
+.frame { position: absolute; inset: -15.600%; width: 131.200%; height: auto; pointer-events: none; }
+.avatar .frame { inset: calc(var(--u) * -4); width: calc(100% + var(--u) * 8); }
+
+.mini-table { --u: .38px; width: 100%; aspect-ratio: 1.85; }
+.mini-table .rail { height: 100%; padding: calc(var(--u) * 34); }
+.mini-table .line { inset: calc(var(--u) * 50) calc(var(--u) * 70); }

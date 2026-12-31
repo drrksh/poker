@@ -1,6 +1,7 @@
 // Everyone's winnings, and the hands you played last.
 
-import { h, api, cardRow, chipFace, fmt, signed, signClass, toast } from './ui.js';
+import { h, api, cardRow, fmt, signed, signClass, toast } from './ui.js';
+import { nameClass, portrait } from './looks.js';
 import { app, header } from './app.js';
 
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -15,7 +16,7 @@ export function statsView() {
         h('th', { scope: 'col', class: 'num' }, 'Hands won'), h('th', { scope: 'col', class: 'num' }, 'Biggest pot'), h('th', { scope: 'col', class: 'num' }, 'Refills'))),
       h('tbody', {}, players.map((p, i) => h('tr', { class: p.id === app.user.id ? 'me' : '' },
         h('td', { class: 'num' }, String(i + 1)),
-        h('th', { scope: 'row' }, h('span', { class: 'name' }, chipFace(p.color, p.name), p.name)),
+        h('th', { scope: 'row' }, h('span', { class: 'name' }, portrait(p), h('span', {}, h('b', { class: nameClass(p.look) }, p.name), p.title && h('small', {}, p.title)))),
         h('td', { class: `num strong ${signClass(p.winnings)}` }, signed(p.winnings)),
         h('td', { class: 'num' }, `${fmt(p.handsWon)} of ${fmt(p.hands)}`),
         h('td', { class: 'num' }, fmt(p.biggestPot)),

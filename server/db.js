@@ -99,8 +99,35 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'is_bot
   db.exec('ALTER TABLE users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0');
 }
 
+// Everything below was added later. Tables are only ever added, never changed, so
+// an older version of the program can still open the same file.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS owned_items (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    item_id TEXT NOT NULL,
+    price   INTEGER NOT NULL,
+    at      INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
+  );
+  CREATE TABLE IF NOT EXISTS equipped (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    slot    TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, slot)
+  );
+  -- Chips won from the house's bots per day and size of blinds. User 0 is everybody.
+  CREATE TABLE IF NOT EXISTS house_days (
+    day TEXT NOT NULL, user_id INTEGER NOT NULL, big_blind INTEGER NOT NULL, won INTEGER NOT NULL,
+    PRIMARY KEY (day, user_id, big_blind)
+  );
+  -- How often a player shoves or opens huge before the flop, so bots can answer it.
+  CREATE TABLE IF NOT EXISTS player_habits (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id), hands REAL NOT NULL, shoves REAL NOT NULL
+  );
+`);
+
 const cache = new Map();
-const q = (sql) => {
+export const q = (sql) => {
   if (!cache.has(sql)) cache.set(sql, db.prepare(sql));
   return cache.get(sql);
 };
@@ -174,7 +201,7 @@ export const getUser = (id) => q('SELECT * FROM users WHERE id = ?').get(id);
 export const findUser = (name) => q('SELECT * FROM users WHERE name = ?').get(name);
 export const setColor = (id, color) => q('UPDATE users SET color = ? WHERE id = ?').run(color, id);
 
-function log(userId, reason, amount, room = null) {
+export function log(userId, reason, amount, room = null) {
   q('INSERT INTO wallet_log (user_id, reason, amount, room_code, at) VALUES (?, ?, ?, ?, ?)').run(userId, reason, amount, room, Date.now());
 }
 export const chipsOnTables = (id) => q('SELECT COALESCE(SUM(chips), 0) AS n FROM table_chips WHERE user_id = ?').get(id).n;
@@ -186,12 +213,27 @@ export function giveChips(id, amount, reason) {
   });
 }
 
-// Tops a broke player up again. Returns the number of chips given, or 0.
+// The date where the players live, as text.
+export const dayOf = (at = Date.now()) => new Date(at + config.dayOffset * 60_000).toISOString().slice(0, 10);
+
+// What a player has in the market and on deposit. The market fills this in.
+const elsewhere = [];
+export const countAlso = (fn) => elsewhere.push(fn);
+export const invested = (id) => elsewhere.reduce((sum, fn) => sum + fn(id), 0);
+export const wealth = (id) => getUser(id).wallet + chipsOnTables(id) + invested(id);
+
+export function refillState(id) {
+  const last = q("SELECT MAX(at) AS at FROM wallet_log WHERE user_id = ? AND reason = 'refill'").get(id).at;
+  const usedToday = last !== null && dayOf(last) === dayOf();
+  return { poor: wealth(id) < config.refillBelow, usedToday };
+}
+
+// Tops a broke player up again, once a day. Returns the number of chips given, or 0.
 export function refill(id) {
   return transaction(() => {
-    const total = getUser(id).wallet + chipsOnTables(id);
-    if (total >= config.refillBelow) return 0;
-    const amount = config.refillTo - total;
+    const { poor, usedToday } = refillState(id);
+    if (!poor || usedToday) return 0;
+    const amount = config.refillTo - wealth(id);
     q('UPDATE users SET wallet = wallet + ?, refills = refills + 1 WHERE id = ?').run(amount, id);
     log(id, 'refill', amount);
     return amount;
@@ -247,7 +289,7 @@ export function returnTableChips() {
 
 // ----- results -----
 
-export function saveHand({ room, handNo, board, pot, players }) {
+export function saveHand({ room, handNo, board, pot, players, bigBlind = 0, shovers = null }) {
   transaction(() => {
     const { lastInsertRowid: handId } = q('INSERT INTO hands (room_code, room_name, hand_no, board, pot, ended_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(room.code, room.name, handNo, board, pot, Date.now());
@@ -258,7 +300,40 @@ export function saveHand({ room, handNo, board, pot, players }) {
       q('UPDATE table_chips SET chips = ? WHERE room_code = ? AND user_id = ?').run(p.chips, room.code, p.id);
     }
     q('UPDATE rooms SET hand_no = ?, used_at = ? WHERE code = ?').run(handNo, Date.now(), room.code);
+    countHouse(players, bigBlind);
+    if (shovers) for (const p of players) if (!p.bot) {
+      // Old hands fade, so a player who changes style is seen differently after a while.
+      q(`INSERT INTO player_habits VALUES (?, 1, ?) ON CONFLICT DO UPDATE SET hands = hands * 0.985 + 1, shoves = shoves * 0.985 + excluded.shoves`)
+        .run(p.id, shovers.has(p.id) ? 1 : 0);
+    }
   });
+}
+
+// Works out who won how much from the bots in a hand. What the bots lost is
+// shared out over the winners, what they won over the losers.
+export function houseShares(players) {
+  const bots = players.filter((p) => p.bot).reduce((sum, p) => sum + p.net, 0);
+  const people = players.filter((p) => !p.bot && (bots < 0 ? p.net > 0 : p.net < 0));
+  const total = people.reduce((sum, p) => sum + p.net, 0);
+  if (!bots || !total) return [];
+  const part = Math.min(1, Math.abs(bots / total));
+  return people.map((p) => ({ id: p.id, won: Math.round(p.net * part) }));
+}
+function countHouse(players, bigBlind) {
+  if (!bigBlind || !players.some((p) => p.bot)) return;
+  const add = (id, won) => q('INSERT INTO house_days VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET won = won + excluded.won').run(dayOf(), id, bigBlind, won);
+  for (const { id, won } of houseShares(players)) { add(id, won); add(0, won); }
+}
+// True when the bots have lost enough for today, to one of these players or to everyone.
+export function houseIsDone(bigBlind, userIds) {
+  const limit = bigBlind >= config.highStakes ? config.botLossHigh : config.botLoss;
+  const won = (id) => q('SELECT won FROM house_days WHERE day = ? AND user_id = ? AND big_blind = ?').get(dayOf(), id, bigBlind)?.won ?? 0;
+  return won(0) >= limit.house * bigBlind || userIds.some((id) => won(id) >= limit.player * bigBlind);
+}
+// Share of hands in which this player shoves or opens huge, careful with little evidence.
+export function shoveShare(id) {
+  const row = q('SELECT hands, shoves FROM player_habits WHERE user_id = ?').get(id);
+  return row ? (row.shoves + 0.8) / (row.hands + 16) : 0;
 }
 
 export const leaderboard = () => q(`

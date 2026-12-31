@@ -11,14 +11,14 @@
 <body>
   <header class="top">
     <a class="wordmark" href="/">Side Pot</a>
-    <nav><a href="/">Lobby</a><a href="/guide" aria-current="page">Play guide</a></nav>
+    <nav><a href="/">Tables</a><a href="/market">Market</a><a href="/shop">Shop</a><a href="/guide" aria-current="page">Play guide</a></nav>
   </header>
   <main class="page guide">
     <article class="paper">
       <h1>Play guide</h1>
       <p class="lead">Never played before? Read as far as the hand rankings and you know enough to sit down.</p>
       <nav class="toc" aria-label="On this page">
-        <a href="#start">Getting to a table</a><a href="#hand">How a hand works</a><a href="#moves">Your moves</a><a href="#rankings">Hand rankings</a><a href="#allin">All in and side pots</a><a href="#table">Around the table</a><a href="#bots">Bots</a><a href="#chips">Chips</a><a href="#host">Hosting</a>
+        <a href="#start">Getting to a table</a><a href="#hand">How a hand works</a><a href="#moves">Your moves</a><a href="#rankings">Hand rankings</a><a href="#allin">All in and side pots</a><a href="#table">Around the table</a><a href="#bots">Bots</a><a href="#botchat">Bot chat</a><a href="#chips">Chips</a><a href="#high">High stakes</a><a href="#shop">Shop</a><a href="#market">Market</a><a href="#host">Hosting</a>
       </nav>
 
       <h2 id="start">Getting to a table</h2>
@@ -72,6 +72,7 @@
       <ul>
         <li>If your time runs out, the dealer checks for you when that is allowed and folds when it is not. Miss two turns in a row and you are sat out until you press “I’m back”.</li>
         <li>The meter in the bottom left corner shows your ping, which is how long a message takes to reach the server and come back. Four green bars mean a stable connection. Press it for the average and for how much it varies.</li>
+        <li>Everyone at a table gets a chat colour of their own. Press a player to see their card.</li>
         <li>If your connection drops, just open the link again. Your seat and chips are held for five minutes. After that you are stood up and the chips go back to your wallet.</li>
         <li>“Sit out” skips you from the next hand without giving up your seat.</li>
         <li>Win without a showdown, or lose without having to show? You get a few seconds to show your cards if you want to.</li>
@@ -81,13 +82,40 @@
 
       <h2 id="bots">Playing with bots</h2>
       <p>Short of players? The host can press an empty seat to add a bot, or fill every free seat from the Host menu. Bots have a small robot on their chip and the word “bot” next to their name.</p>
-      <p>They bluff, trap and fold like real opponents, and they are hard to beat. A bot sees its own two cards and whatever is face up, the same as you. The house pays for their chips. What you win or lose against them counts on the Winnings page, and bots are left off that list.</p>
+      <p>They bluff, trap and fold like real opponents, and they are hard to beat. A bot sees its own two cards and whatever is face up, the same as you. What you win or lose against them counts on the Winnings page, and bots are left off that list.</p>
+      <p>Bots remember how often you shove or open with a huge raise before the flop. Do it all the time and they start calling you with weaker hands.</p>
+      <p>The house pays for the bots’ chips, and it only lets them lose so much. At each size of blinds one player can win about 500 big blinds from the bots in a day, or 250 at high stakes. After that the bots go home and come back tomorrow. Games between people have no such limit.</p>
       <p>Bots play only while at least one person is in the game.</p>
 
+      <h2 id="botchat">Bot chat</h2>
+      <p>If whoever runs this site has set it up, the nine bots also talk. Each has a character: River is calm and dry, Tilt gets loud after a bad beat, Kicker corrects everyone, and so on. They have friends and grudges, and their mood follows how the night is going. Say a bot’s name and it will probably answer. Often they say nothing, and that is normal.</p>
+      <p>The lines are written by an outside AI service. When a bot joins in, the last few chat messages at the table are sent there. Player names are replaced by P1, P2 and so on, and cards nobody has shown are never sent. Still, do not write anything private in the chat while bots are at the table. The host can stop their chat from the Host menu.</p>
+
       <h2 id="chips">Chips</h2>
-      <p>Chips are for play only. They cannot be bought, sold or swapped for anything.</p>
+      <p>Chips are for play only. They cannot be bought, sold, swapped for anything or sent to another player.</p>
       <p>Each table takes a buy-in of 20 to 200 big blinds. You can add chips while you are seated. If you do that during a hand, they arrive when the hand ends. When you stand up, everything in front of you returns to your wallet.</p>
-      <p>If you drop under 1,000 chips in total, the house will bring you back up to 5,000 for free. The Winnings page counts only what you win and lose in hands, and it shows how many refills each player has taken.</p>
+      <p>Chips are worth looking after. If you own fewer than 1,000 in total, the house brings you back up to 2,000, but only once a day. Chips on tables, in shares and on deposit all count. A new day starts at midnight, India time.</p>
+      <p>A good habit is to sit down with no more than a tenth of what you own. Then one bad night costs you a few evenings and not everything.</p>
+      <p>The Winnings page counts only what you win and lose in hands, and it shows how many refills each player has taken.</p>
+
+      <h2 id="high">High stakes</h2>
+      <p>Three sizes of table are for players who have built something up. The rule is the same as everywhere, 20 to 200 big blinds, and your wallet has to cover the smallest buy-in.</p>
+      <table>
+        <thead><tr><th scope="col">Blinds</th><th scope="col">Smallest buy-in</th><th scope="col">Largest buy-in</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">625/1,250</th><td>25,000</td><td>2,50,000</td></tr>
+          <tr><th scope="row">1,250/2,500</th><td>50,000</td><td>5,00,000</td></tr>
+          <tr><th scope="row">2,500/5,000</th><td>1,00,000</td><td>10,00,000</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="shop">Shop</h2>
+      <p>Spend chips on table cloths, table edges, chips, avatars, frames, name styles and titles. They cost from 500 to 1,00,00,000 chips, and a few of them exist only once, three times or five times. Everyone at the table sees what you use. The cloth and the edge belong to the table’s host. Nothing in the shop helps you win a hand, and nothing can be sold back.</p>
+
+      <h2 id="market">Market</h2>
+      <p>Four made-up companies, from a calm tea seller to Moonmango, which can double or lose most of its value in a year. Prices change once a minute, day and night. Nobody can push them: buying or selling, however much, does not move a price.</p>
+      <p>You pay 0.75% when you buy and again when you sell, so jumping in and out loses chips. Holding for weeks tends to earn a little, and it can also go wrong. You can have up to 10,00,000 chips in shares when you buy.</p>
+      <p>The safe deposit pays 0.03% a day, never loses, and takes up to 5,00,000 chips.</p>
 
       <h2 id="host">Hosting</h2>
       <p>Whoever opens a table is its host. Open “Host” at the top of the table to change the blinds or the time per turn, pause the game, or move someone off a seat. New blinds start with the next hand.</p>

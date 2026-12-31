@@ -1,6 +1,6 @@
 {
   "name": "side-pot",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Private Texas Hold'em rooms for friends. Play money only.",
   "private": true,
   "type": "module",
@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "admin": "node --disable-warning=ExperimentalWarning scripts/admin.js"
+    "admin": "node --disable-warning=ExperimentalWarning scripts/admin.js",
+    "chat-test": "node --disable-warning=ExperimentalWarning scripts/chat-test.js",
+    "market-sim": "node scripts/market-sim.js"
   },
   "dependencies": {
     "ws": "^8.23.4"

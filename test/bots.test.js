@@ -75,3 +75,21 @@ test('folds rubbish to a big river bet and never folds the best hand', { timeout
   assert.equal(nuts.fold, 0); assert.ok(nuts.raise + nuts.allin >= 16, JSON.stringify(nuts));
   assert.equal(new Set(BOT_NAMES).size, BOT_NAMES.length);
 });
+
+test('bots call a shove more often once they know the player shoves all the time', { timeout: 60000 }, async () => {
+  const calls = async (share) => {
+    let n = 0;
+    for (let i = 0; i < 160; i++) {
+      const t = new Table({ maxSeats: 2, smallBlind: 5, bigBlind: 10 });
+      t.addPlayer(0, { id: 0, name: 'Shover', stack: 300 }); t.addPlayer(1, { id: 1, name: 'River', bot: true, stack: 300 });
+      t.updateEquity = () => {};
+      t.button = 1; t.startHand();
+      if (t.toAct === 1) t.act(1, 'call');
+      t.act(0, 'allin');
+      if ((await think(t, (p) => (p.id === 0 ? share : 0))).type !== 'fold') n++;
+    }
+    return n / 160;
+  };
+  const stranger = await calls(0), known = await calls(0.9);
+  assert.ok(known > stranger + 0.1, `${stranger} then ${known}`);
+});

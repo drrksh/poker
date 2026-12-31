@@ -1,6 +1,7 @@
 // The welcome page for visitors and the lobby for players.
 
-import { h, api, card, chips, chipFace, chipStack, confirmBox, fmt, toast } from './ui.js';
+import { h, api, card, confirmBox, fmt, toast } from './ui.js';
+import { chipStack, face } from './looks.js';
 import { app, go, header, setUser, refreshUser, askRefill } from './app.js';
 
 const fan = () => h('div', { class: 'fan', 'aria-hidden': 'true' }, ['Ts', 'Js', 'Qs', 'Ks', 'As'].map(card));
@@ -56,13 +57,19 @@ export function landingView(code) {
 
 // ----- lobby -----
 
+// The blinds to choose from, with the high-stakes ones in a group of their own.
+export function blindsChoice(blinds, highStakes, selected) {
+  const all = blinds.map(([s, b], i) => [i, `${fmt(s)}/${fmt(b)}`]), isHigh = ([i]) => blinds[i][1] >= highStakes;
+  return [choice('blinds', all.filter((o) => !isHigh(o)), selected), h('p', { class: 'group' }, 'High stakes'), choice('blinds', all.filter(isHigh), selected)];
+}
+
 function choice(name, options, selected) {
   return h('div', { class: 'choice' }, options.map(([value, label]) => h('label', {},
     h('input', { type: 'radio', name, value: String(value), checked: value === selected }), h('span', {}, label))));
 }
 
 export function lobbyView() {
-  const { blinds, turnTimes } = app.options;
+  const { blinds, turnTimes, highStakes, minBuyIn, maxBuyIn } = app.options;
   const list = h('div', { class: 'placards' });
 
   // Open a table
@@ -83,14 +90,15 @@ export function lobbyView() {
   },
   h('h1', {}, 'Open a table'),
   h('div', { class: 'field' }, h('label', { for: 'rname' }, 'Table name'), h('input', { id: 'rname', name: 'name', maxlength: '30', placeholder: `${app.user.name}'s table`, autocomplete: 'off' })),
-  h('fieldset', { class: 'field' }, h('legend', {}, 'Blinds'), choice('blinds', blinds.map(([s, b], i) => [i, `${s}/${b}`]), 1), buyInText),
+  h('fieldset', { class: 'field' }, h('legend', {}, 'Blinds'), blindsChoice(blinds, highStakes, 1), buyInText),
   h('div', { class: 'two' },
     h('div', { class: 'field' }, h('label', { for: 'seats' }, 'Seats ', seatsOut), seats),
     h('fieldset', { class: 'field' }, h('legend', {}, 'Seconds per turn'), choice('time', turnTimes.map((t) => [t, String(t)]), 30))),
   h('button', { class: 'btn big', type: 'submit' }, 'Open table'));
   const showBuyIn = () => {
     const bb = blinds[Number(new FormData(create).get('blinds'))][1];
-    buyInText.textContent = `Players buy in with ${fmt(bb * app.options.minBuyIn)} to ${fmt(bb * app.options.maxBuyIn)} chips.`;
+    const short = bb * minBuyIn - app.user.wallet;
+    buyInText.textContent = `Players buy in with ${fmt(bb * minBuyIn)} to ${fmt(bb * maxBuyIn)} chips.${short > 0 ? ` You need ${fmt(short)} more in your wallet to sit down yourself.` : ''}`;
   };
   create.addEventListener('change', showBuyIn);
   showBuyIn();
@@ -117,9 +125,12 @@ export function lobbyView() {
   const wallet = h('div', { class: 'wallet' });
   function paintWallet() {
     const u = app.user;
+    showBuyIn();
     wallet.replaceChildren(chipStack(Math.max(u.wallet, 1), 9), h('div', {},
       h('span', {}, 'In your wallet'), h('b', {}, fmt(u.wallet)),
       u.onTables > 0 && h('span', {}, `and ${fmt(u.onTables)} on tables`),
+      u.invested > 0 && h('span', {}, `and ${fmt(u.invested)} in the market`),
+      u.refillTomorrow && h('span', {}, 'You had today’s refill. The next one is ready tomorrow.'),
       u.canRefill && h('button', { class: 'btn small', type: 'button', onclick: async () => { if (await askRefill()) paintWallet(); } }, `Refill to ${fmt(app.options.refillTo)}`)));
   }
   paintWallet();
@@ -135,8 +146,9 @@ export function lobbyView() {
       h('h3', {}, r.name),
       h('p', { class: 'limits' }, `${fmt(r.smallBlind)}/${fmt(r.bigBlind)}`),
       h('p', { class: 'by' }, r.mine ? 'You host this one' : `Hosted by ${r.host}`),
+      app.user.wallet < r.bigBlind * minBuyIn && h('p', { class: 'by' }, `You need ${fmt(r.bigBlind * minBuyIn)} chips to sit here`),
       h('div', { class: 'seated' }, r.seated.length
-        ? [r.seated.slice(0, 5).map((p) => h('span', { title: p.name }, chipFace(p.color, p.name, p.bot))), h('span', {}, `${r.seated.length} of ${r.maxSeats} seated`)]
+        ? [r.seated.slice(0, 5).map((p) => h('span', { title: p.name }, face(p))), h('span', {}, `${r.seated.length} of ${r.maxSeats} seated`)]
         : h('span', {}, `${r.maxSeats} seats, all empty`)),
       h('div', { class: 'row' },
         h('a', { class: 'btn', href: `/r/${r.code}`, 'data-go': true }, 'Go to table'),

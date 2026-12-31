@@ -1,9 +1,12 @@
 // Starts the site, keeps track of who is signed in, and picks the right view.
 
-import { h, svg, api, chipFace, chips, dialog, toast, fmt, signed, signClass, CHIP_COLORS } from './ui.js';
+import { h, api, dialog, toast, fmt, signed, signClass, CHIP_COLORS } from './ui.js';
+import { face, nameClass, portrait } from './looks.js';
 import { landingView, lobbyView } from './lobby.js';
 import { tableView } from './table.js';
 import { statsView } from './stats.js';
+import { shopView } from './shop.js';
+import { marketView } from './market.js';
 
 export const app = { user: null, options: null };
 const root = document.getElementById('app');
@@ -35,14 +38,14 @@ function updateHeader() {
 }
 function profileButton() {
   return h('button', { class: 'profile', type: 'button', onclick: openProfile, 'aria-label': `${app.user.name}, ${fmt(app.user.wallet)} chips. Open your profile.` },
-    chipFace(app.user.color, app.user.name), h('span', { class: 'who' }, h('b', {}, app.user.name), h('span', {}, fmt(app.user.wallet))));
+    portrait(app.user), h('span', { class: 'who' }, h('b', { class: nameClass(app.user.look) }, app.user.name), h('span', {}, fmt(app.user.wallet))));
 }
 export function header() {
   const at = (path) => (location.pathname === path ? { 'aria-current': 'page' } : {});
-  return h('header', { class: 'top' },
+  const page = (path, name) => app.user && h('a', { href: path, 'data-go': true, ...at(path) }, name);
+  return h('header', { class: 'top' + (app.user ? ' full' : '') },
     h('a', { class: 'wordmark', href: '/', 'data-go': true }, 'Side Pot'),
-    h('nav', {},
-      app.user && h('a', { href: '/leaderboard', 'data-go': true, ...at('/leaderboard') }, 'Winnings'),
+    h('nav', {}, page('/', 'Tables'), page('/market', 'Market'), page('/shop', 'Shop'), page('/leaderboard', 'Winnings'),
       h('a', { href: '/guide' }, 'Play guide')),
     app.user && (headerWallet = profileButton()));
 }
@@ -52,7 +55,7 @@ function openProfile() {
   const stat = (label, value, cls = '') => h('div', {}, h('dt', {}, label), h('dd', { class: cls }, value));
   const d = dialog(u.name, [
     h('dl', { class: 'stats' },
-      stat('Wallet', fmt(u.wallet)), stat('On tables', fmt(u.onTables)),
+      stat('Wallet', fmt(u.wallet)), stat('On tables', fmt(u.onTables)), stat('In the market', fmt(u.invested)), stat('Everything you own', fmt(u.wallet + u.onTables + u.invested)),
       stat('Won or lost', signed(u.winnings), signClass(u.winnings)), stat('Hands won', `${fmt(u.handsWon)} of ${fmt(u.hands)}`)),
     h('fieldset', { class: 'chip-picker' }, h('legend', {}, 'Your chip'),
       CHIP_COLORS.map((_, i) => h('button', {
@@ -62,8 +65,8 @@ function openProfile() {
           e.currentTarget.setAttribute('aria-pressed', 'true');
           try { setUser(await api('POST', '/color', { color: i })); } catch (err) { toast(err.message, true); }
         },
-      }, chipFace(i, u.name)))),
-    h('p', { class: 'hint' }, 'A new colour shows at a table the next time you sit down.'),
+      }, face({ color: i, name: u.name })))),
+    h('p', { class: 'hint' }, 'A new colour shows at a table the next time you sit down. ', h('a', { href: '/shop', 'data-go': true }, 'More looks are in the shop.')),
     h('div', { class: 'row end' }, h('button', {
       class: 'btn quiet', type: 'button', onclick: async () => { await api('POST', '/logout').catch(() => {}); d.close(); app.user = null; go('/'); },
     }, 'Sign out')),
@@ -74,7 +77,7 @@ export async function askRefill() {
   try {
     const before = app.user.wallet;
     setUser(await api('POST', '/refill'));
-    toast(`The house staked you ${fmt(app.user.wallet - before)} chips.`);
+    toast(`The house gave you ${fmt(app.user.wallet - before)} chips. The next refill is tomorrow.`);
     return true;
   } catch (err) { toast(err.message, true); return false; }
 }
@@ -93,6 +96,8 @@ function render() {
   if (!app.user) view = landingView(code);
   else if (code) view = tableView(code);
   else if (path === '/leaderboard') view = statsView();
+  else if (path === '/shop') view = shopView();
+  else if (path === '/market') view = marketView();
   else view = lobbyView();
   cleanup = view.cleanup;
   root.replaceChildren(view.el);

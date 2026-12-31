@@ -12,8 +12,11 @@ import { RuleError } from './table.js';
 import { Room } from './room.js';
 import { warmUp } from './bots.js';
 import * as store from './db.js';
+import * as shop from './shop.js';
+import * as market from './market.js';
 
 store.returnTableChips();
+market.openMarket();
 warmUp();
 
 // ----- rooms that are open right now -----
@@ -35,7 +38,7 @@ const roomInfo = (row, viewerId) => {
   return {
     code: row.code, name: row.name, host: row.host_name ?? store.getUser(row.host_id).name,
     smallBlind: row.small_blind, bigBlind: row.big_blind, maxSeats: row.max_seats, turnTime: row.turn_time,
-    seated: seats.map((p) => ({ name: p.name, color: p.color, bot: !!p.bot })),
+    seated: seats.map((p) => ({ name: p.name, color: p.color, bot: !!p.bot, look: p.look })),
     mine: row.host_id === viewerId,
   };
 };
@@ -87,11 +90,12 @@ async function readJson(req) {
 }
 
 const publicUser = (u) => {
-  const onTables = store.chipsOnTables(u.id);
+  const onTables = store.chipsOnTables(u.id), invested = store.invested(u.id);
+  const { poor, usedToday } = store.refillState(u.id);
   return {
-    id: u.id, name: u.name, color: u.color, wallet: u.wallet, onTables,
+    id: u.id, name: u.name, color: u.color, wallet: u.wallet, onTables, invested, look: shop.lookOf(u.id),
     winnings: u.winnings, hands: u.hands, handsWon: u.hands_won, biggestPot: u.biggest_pot,
-    canRefill: u.wallet + onTables < config.refillBelow,
+    canRefill: poor && !usedToday, refillTomorrow: poor && usedToday,
   };
 };
 
@@ -129,7 +133,7 @@ const api = {
   },
   'GET /api/options': () => ({
     blinds: config.blinds, turnTimes: config.turnTimes, minBuyIn: config.minBuyIn, maxBuyIn: config.maxBuyIn,
-    startingChips: config.startingChips, refillBelow: config.refillBelow, refillTo: config.refillTo,
+    startingChips: config.startingChips, refillBelow: config.refillBelow, refillTo: config.refillTo, highStakes: config.highStakes,
   }),
   'GET /api/me': ({ user }) => (user ? publicUser(user) : null),
 };
@@ -141,7 +145,10 @@ const privateApi = {
     return publicUser(store.getUser(user.id));
   },
   'POST /api/refill': ({ user }) => {
-    if (!store.refill(user.id)) throw new HttpError(400, `The house refills you once you are under ${config.refillBelow} chips.`);
+    if (!store.refill(user.id)) {
+      throw new HttpError(400, store.refillState(user.id).usedToday ? 'You had your refill for today. The next one is ready after midnight.'
+        : `The house refills you once you own fewer than ${config.refillBelow.toLocaleString('en-IN')} chips in all, counting tables and the market.`);
+    }
     return publicUser(store.getUser(user.id));
   },
   'GET /api/rooms': ({ user }) => store.roomsFor(user.id).map((r) => roomInfo(r, user.id)),
@@ -169,9 +176,33 @@ const privateApi = {
     store.deleteRoom(row.code);
     return {};
   },
-  'GET /api/leaderboard': () => store.leaderboard(),
+  'GET /api/shop': ({ user }) => shop.shopFor(user.id),
+  'POST /api/shop/buy': ({ user, body }) => { shop.buyItem(user.id, body.id); return dressed(user.id); },
+  'POST /api/shop/wear': ({ user, body }) => { shop.wearItem(user.id, String(body.slot), body.id ?? null); return dressed(user.id); },
+  'GET /api/player': ({ url }) => {
+    const p = store.getUser(Number(url.searchParams.get('id')) || 0);
+    if (!p) throw new HttpError(404, 'There is no such player.');
+    if (p.is_bot) return { name: p.name.slice(1), bot: true, winnings: p.winnings, hands: p.hands, handsWon: p.hands_won };
+    const look = shop.lookOf(p.id);
+    return { name: p.name, color: p.color, look, title: shop.titleOf(look), winnings: p.winnings, hands: p.hands, handsWon: p.hands_won, biggestPot: p.biggest_pot };
+  },
+  'GET /api/market': ({ user }) => market.overview(user.id),
+  'GET /api/market/history': ({ url }) => market.history(url.searchParams.get('asset'), url.searchParams.get('range')),
+  'POST /api/market/buy': ({ user, body }) => { orders(user.id); market.buy(user.id, body.asset, body.chips, body.price); return market.overview(user.id); },
+  'POST /api/market/sell': ({ user, body }) => { orders(user.id); const done = market.sell(user.id, body.asset, body.part, body.price); return { ...market.overview(user.id), done }; },
+  'POST /api/market/deposit': ({ user, body }) => { orders(user.id); market.putAway(user.id, body.chips); return market.overview(user.id); },
+  'POST /api/market/withdraw': ({ user, body }) => { orders(user.id); market.takeOut(user.id, body.chips); return market.overview(user.id); },
+  'GET /api/leaderboard': () => store.leaderboard().map((p) => { const look = shop.lookOf(p.id); return { ...p, look, title: shop.titleOf(look) }; }),
   'GET /api/hands': ({ user }) => store.recentHands(user.id),
 };
+
+// After a purchase or a change of clothes, every table the player is at shows it.
+function dressed(userId) {
+  for (const room of rooms.values()) room.refreshLook(userId);
+  return { shop: shop.shopFor(userId), user: publicUser(store.getUser(userId)) };
+}
+const orderLimit = limiter(40, 60_000);
+function orders(userId) { if (!orderLimit(userId)) throw new HttpError(429, 'That is a lot of orders. Wait a minute.'); }
 
 async function handleApi(req, res, url) {
   const key = `${req.method} ${url.pathname}`;
@@ -213,7 +244,7 @@ const files = new Map();
 function serveFile(req, res, url) {
   let name = url.pathname;
   if (name === '/guide') name = '/guide.html';
-  else if (name === '/' || name === '/leaderboard' || /^\/r\/[A-Za-z0-9]+\/?$/.test(name)) name = '/index.html';
+  else if (name === '/' || ['/leaderboard', '/shop', '/market'].includes(name) || /^\/r\/[A-Za-z0-9]+\/?$/.test(name)) name = '/index.html';
   const file = files.get(name);
   if (!file) { res.writeHead(302, { Location: '/' }); return res.end(); }
   res.setHeader('Content-Type', file.type);
@@ -238,6 +269,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed.');
     serveFile(req, res, url);
   } catch (err) {
+    if (err instanceof RuleError) err.status ??= 400; // broken rules of the game, the shop or the market
     if (!err.status) console.error(err);
     if (res.headersSent) return res.end();
     res.statusCode = err.status ?? 500;

@@ -25,5 +25,6 @@ int EXPORT(decide)(const int *buf, int n, int c1, int c2, const uint8_t *board, 
   for (int i = 0; i <= n; i++) read_state(buf + i * INTS, &st[i]);
   return bot_act(st, n, &st[n].s, hidx(c1, c2), board, ms, &amount);
 }
+void EXPORT(set_shoves)(int seat, double share) { if (seat >= 0 && seat < MAXP) JAM[seat] = share; }
 int EXPORT(raise_amount)(void) { return amount; }
 int EXPORT(rounds)(void) { return lastIts; }

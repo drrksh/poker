@@ -1,8 +1,10 @@
 // The poker table: draws whatever the server says, animates what changed, and
 // sends your moves back. The server decides everything, this file only shows it.
 
-import { h, svg, api, card, chipFace, chipStack, chips, copyText, dialog, confirmBox, toast, fmt, rankingList } from './ui.js';
+import { h, svg, api, card, chips, copyText, dialog, confirmBox, toast, fmt, signed, signClass, rankingList } from './ui.js';
+import { chipStack, dressTable, face, frame, nameClass, portrait } from './looks.js';
 import { app, go, refreshUser, askRefill } from './app.js';
+import { blindsChoice } from './lobby.js';
 import { play, isMuted, setMuted } from './sound.js';
 
 const REACTIONS = ['👏', '😂', '😮', '😭', '🔥', '🤡'];
@@ -127,8 +129,11 @@ export function tableView(code) {
       case 'log': logList.append(logLine(msg.line)); if (logList.children.length > 120) logList.firstChild.remove(); return scrollDown();
       case 'chat':
         chatList.append(chatLine(msg.line));
+        if (chatList.children.length > 120) chatList.firstChild.remove();
+        typing({ ...msg.line, on: false });
         if (msg.line.userId !== app.user.id) { bubble(msg.line); if (!chatVisible()) { unread++; badge.textContent = unread; badge.hidden = false; } }
         return scrollDown();
+      case 'typing': return typing(msg);
       case 'react': return react(msg);
       case 'wallet': return refreshWallet();
       case 'notice': return toast(msg.text);
@@ -174,15 +179,16 @@ export function tableView(code) {
   const chatList = h('div', { class: 'lines', role: 'log', 'aria-label': 'Chat' });
   const logList = h('div', { class: 'lines', hidden: true, 'aria-label': 'Hand log' });
   const chatInput = h('input', { maxlength: '240', placeholder: 'Say something', 'aria-label': 'Chat message', autocomplete: 'off' });
+  const typingLine = h('p', { class: 'typing-line', 'aria-hidden': 'true' });
   const chatForm = h('form', { class: 'say', onsubmit: (e) => { e.preventDefault(); if (chatInput.value.trim()) send({ t: 'chat', text: chatInput.value }); chatInput.value = ''; } },
     chatInput, h('button', { class: 'btn small', type: 'submit' }, 'Send'));
   const reactions = h('div', { class: 'reactions' }, REACTIONS.map((emoji) => h('button', { type: 'button', 'aria-label': `React with ${emoji}`, onclick: () => send({ t: 'react', emoji }) }, emoji)));
   const tabs = ['Chat', 'Hand log'].map((name, i) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(i === 0), onclick: () => pickTab(i) }, name));
-  const side = h('aside', { class: 'side-panel' }, h('div', { class: 'tabs', role: 'tablist' }, tabs, h('button', { class: 'side-close', type: 'button', onclick: () => toggleSide(false) }, 'Close')), chatList, logList, reactions, chatForm);
+  const side = h('aside', { class: 'side-panel' }, h('div', { class: 'tabs', role: 'tablist' }, tabs, h('button', { class: 'side-close', type: 'button', onclick: () => toggleSide(false) }, 'Close')), chatList, logList, typingLine, reactions, chatForm);
 
   function pickTab(i) {
     tabs.forEach((t, n) => t.setAttribute('aria-selected', String(n === i)));
-    chatList.hidden = i !== 0; logList.hidden = i !== 1; chatForm.hidden = reactions.hidden = i !== 0;
+    chatList.hidden = typingLine.hidden = i !== 0; logList.hidden = i !== 1; chatForm.hidden = reactions.hidden = i !== 0;
     if (i === 0) clearUnread();
     scrollDown(true);
   }
@@ -193,7 +199,18 @@ export function tableView(code) {
   function scrollDown(force) {
     for (const list of [chatList, logList]) if (force || list.scrollHeight - list.scrollTop - list.clientHeight < 140) list.scrollTop = list.scrollHeight;
   }
-  const chatLine = (l) => h('p', {}, h('b', {}, l.name), ' ', l.text);
+  const chatLine = (l) => h('p', {}, h('b', { style: `color:${l.ink}` }, l.name), l.bot && h('small', { class: 'is-bot' }, 'bot'), ' ', l.text);
+
+  // Who is typing right now: a line in the chat and three dots at the seat.
+  const typers = new Map(); // user id -> { name, ink, timer }
+  function typing({ userId, name, ink, on }) {
+    clearTimeout(typers.get(userId)?.timer);
+    typers.delete(userId);
+    if (on) typers.set(userId, { name, ink, timer: setTimeout(() => typing({ userId, on: false }), 20_000) });
+    const all = [...typers.values()];
+    typingLine.replaceChildren(...all.slice(0, 2).flatMap((t, i) => [i ? ' and ' : '', h('b', { style: `color:${t.ink}` }, t.name)]), all.length ? (all.length > 1 ? ' are typing' : ' is typing') : '');
+    seats.forEach((s, i) => { s.dots.hidden = !typers.has(state?.seats[i]?.id); });
+  }
   function logLine(l) {
     const p = h('p', { class: l.kind });
     for (const part of l.text.split(/((?:10|[2-9JQKA])[♥♦])/)) p.append(/[♥♦]$/.test(part) ? h('span', { class: 'red' }, part + '\ufe0e') : part.replace(/([♠♣])/g, '$1\ufe0e'));
@@ -214,6 +231,7 @@ export function tableView(code) {
 
     if ((has('collect') || has('result')) && !calm.matches) sweepBets();
     paintBar();
+    dressTable(rail, next.room.look);
     next.seats.forEach((p, i) => paintSeat(i, p, prev?.seats[i]));
     paintBoard(prev, has('street'));
     paintPots();
@@ -240,10 +258,12 @@ export function tableView(code) {
       const ring = svg(`<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="5" stroke-dasharray="${RING}" transform="rotate(-90 32 32)"/></svg>`, 'ring');
       const s = {
         ring,
+        dots: h('span', { class: 'dots', hidden: true, 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
         avatar: h('div', { class: 'avatar' }), name: h('b'), stack: h('span', { class: 'stack' }), tag: h('span', { class: 'tag', hidden: true }),
         hole: h('div', { class: 'hole' }), bet: h('div', { class: 'bet', hidden: true }), faceKey: '', holeKey: '', betKey: '',
       };
-      s.pod = h('div', { class: 'pod', hidden: true }, s.hole, h('div', { class: 'plate' }, s.avatar, h('div', { class: 'label' }, s.name, s.stack)), s.tag);
+      s.plate = h('button', { class: 'plate', type: 'button', onclick: () => openPlayer(i) }, s.avatar, h('span', { class: 'label' }, s.name, s.stack));
+      s.pod = h('div', { class: 'pod', hidden: true }, s.hole, s.plate, s.tag, s.dots);
       s.empty = h('button', { class: 'empty-seat', type: 'button', onclick: () => (state.you.seat >= 0 ? send({ t: 'addbot', seat: i }) : openSit(i)) }, h('span', {}, 'Sit here'));
       s.el = h('div', { class: 'seat' }, s.empty, s.pod);
       field.append(s.el, s.bet);
@@ -317,17 +337,19 @@ export function tableView(code) {
     s.pod.classList.toggle('away', !p.online);
     s.pod.classList.toggle('won', wins > 0);
 
-    const faceKey = `${p.color}|${p.name}|${p.bot}`;
-    if (faceKey !== s.faceKey) { s.faceKey = faceKey; s.avatar.replaceChildren(chipFace(p.color, p.name, p.bot), s.ring); s.name.replaceChildren(p.name, p.bot ? h('small', {}, 'bot') : ''); }
+    const faceKey = `${p.color}|${p.name}|${p.bot}|${JSON.stringify(p.look)}`;
+    if (faceKey !== s.faceKey) { s.faceKey = faceKey; s.avatar.replaceChildren(...[frame(p.look), face(p), s.ring].filter(Boolean)); s.name.replaceChildren(h('span', { class: nameClass(p.look) }, p.name), p.bot ? h('small', {}, 'bot') : ''); s.betKey = ''; }
+    s.plate.setAttribute('aria-label', `${p.name}${p.bot ? ', a bot' : ''}${p.title ? `, ${p.title}` : ''}, ${fmt(p.stack)} chips`);
     s.stack.textContent = p.stack === 0 && !p.allIn ? 'No chips' : fmt(p.stack);
 
     // The small label: what the player just did, or why they are not playing.
     const label = wins ? `+${fmt(wins)}` : p.equity != null ? `${p.equity}%` : over && p.handName && !p.folded ? p.handName.split(',')[0]
       : p.leaving ? 'Leaving' : !p.online ? 'Offline' : p.sittingOut && !p.inHand ? 'Sitting out'
         : state.hand.toAct === i ? null : p.action;
-    s.tag.hidden = !label;
-    s.tag.textContent = label ?? '';
-    s.tag.className = 'tag' + (wins ? ' win' : p.equity != null ? ' odds' : /^(Bet|Raise|All in)$/.test(label ?? '') ? ' hot' : '');
+    const asTitle = !label && p.title && state.hand.toAct !== i;
+    s.tag.hidden = !label && !asTitle;
+    s.tag.textContent = label ?? (asTitle ? p.title : '');
+    s.tag.className = 'tag' + (asTitle ? ' title' : wins ? ' win' : p.equity != null ? ' odds' : /^(Bet|Raise|All in)$/.test(label ?? '') ? ' hot' : '');
 
     // Cards: your own are always face up for you.
     const cards = mine && p.inHand ? state.you.cards : p.cards ?? Array(p.hidden).fill(null);
@@ -348,8 +370,8 @@ export function tableView(code) {
       s.betKey = betKey;
       s.bet.hidden = !p.bet;
       if (p.bet) {
-        s.bet.replaceChildren(chipStack(p.bet), h('b', {}, fmt(p.bet)));
-        if (old && !calm.matches) slide(s.bet, s.at, s.betAt, 220);
+        s.bet.replaceChildren(chipStack(p.bet, 7, p.look), h('b', {}, fmt(p.bet)));
+        if (old && old.bet !== p.bet && !calm.matches) slide(s.bet, s.at, s.betAt, 220);
       }
     }
   }
@@ -618,7 +640,11 @@ export function tableView(code) {
     const bb = state.room.bigBlind;
     const note = h('p', { class: 'hint' });
     const set = (n) => { slider.value = n; box.value = n; paint(); };
-    const paint = () => { note.textContent = `${fmt(Math.round(Number(box.value) / bb))} big blinds. You have ${fmt(app.user.wallet)} in your wallet.`; };
+    const paint = () => {
+      const share = Math.round((Number(box.value) / app.user.wallet) * 100);
+      note.replaceChildren(`${fmt(Math.round(Number(box.value) / bb))} big blinds. You have ${fmt(app.user.wallet)} in your wallet.`,
+        share > 50 && h('b', { class: 'careful' }, ` That is ${share}% of it, and the house only helps out once a day.`) || '');
+    };
     slider.addEventListener('input', () => { const v = Number(slider.value); set(v >= max - bb / 2 ? max : v <= min + bb / 2 ? min : Math.round(v / bb) * bb); });
     box.addEventListener('input', () => { slider.value = box.value; paint(); });
     set(Math.max(min, Math.min(max, start)));
@@ -633,7 +659,7 @@ export function tableView(code) {
     const { min, max, bigBlind } = state.room;
     if (app.user.wallet < min) {
       const d = dialog('Not enough chips', [h('p', {}, `This table needs at least ${fmt(min)} chips and you have ${fmt(app.user.wallet)}.`,
-        app.user.canRefill ? '' : ' Look for a table with smaller blinds.'), refillButton(() => { d.close(); openSit(seat); })]);
+        app.user.canRefill ? '' : app.user.refillTomorrow ? ' You had today’s refill, the next one is ready tomorrow.' : ' Look for a table with smaller blinds.'), refillButton(() => { d.close(); openSit(seat); })]);
       return;
     }
     const d = dialog('Take a seat', [h('p', {}, `How many chips do you want to bring? This table takes ${fmt(min)} to ${fmt(max)}.`),
@@ -647,10 +673,24 @@ export function tableView(code) {
     const { max, bigBlind } = state.room;
     const room = Math.min(max - me.stack - state.you.topUp, app.user.wallet);
     if (room < 1) {
-      const d = dialog('Add chips', [h('p', {}, app.user.wallet ? 'You already have the most this table allows.' : 'Your wallet is empty.'), refillButton(() => { d.close(); openTopUp(); })]);
+      const d = dialog('Add chips', [h('p', {}, app.user.wallet ? 'You already have the most this table allows.' : `Your wallet is empty.${app.user.refillTomorrow ? ' You had today’s refill, the next one is ready tomorrow.' : ''}`), refillButton(() => { d.close(); openTopUp(); })]);
       return;
     }
     const d = dialog('Add chips', [amountPicker({ min: Math.min(bigBlind, room), max: room, start: bigBlind * 100 - me.stack, button: 'Add chips', onpick: (amount) => { send({ t: 'topup', amount }); d.close(); } }), refillButton(() => { d.close(); openTopUp(); })]);
+  }
+
+  // A player's card: who they are and how they have done.
+  async function openPlayer(i) {
+    const p = state.seats[i];
+    if (!p) return;
+    try {
+      const who = await api('GET', `/player?id=${p.id}`);
+      const stat = (label, value, cls = '') => h('div', {}, h('dt', {}, label), h('dd', { class: cls }, value));
+      dialog(p.name, [
+        h('div', { class: 'player-card' }, portrait(p), h('div', {}, h('b', { class: nameClass(p.look) }, p.name), h('span', {}, p.bot ? (p.title ? `${p.title} (bot)` : 'One of the house’s bots') : p.title ?? 'No title yet'))),
+        h('dl', { class: 'stats' }, stat('Won or lost', signed(who.winnings), signClass(who.winnings)), stat('Hands won', `${fmt(who.handsWon)} of ${fmt(who.hands)}`),
+          !p.bot && stat('Biggest pot', fmt(who.biggestPot)), stat('At this table', fmt(p.stack)))]);
+    } catch (err) { toast(err.message, true); }
   }
 
   function openInvite() {
@@ -681,7 +721,7 @@ export function tableView(code) {
         toast('Saved. New blinds start with the next hand.');
       },
     },
-    h('fieldset', {}, h('legend', {}, 'Blinds'), pick('blinds', app.options.blinds.map(([s, b], i) => [i, `${s}/${b}`]), app.options.blinds.findIndex(([, b]) => b === room.bigBlind))),
+    h('fieldset', {}, h('legend', {}, 'Blinds'), blindsChoice(app.options.blinds, app.options.highStakes, app.options.blinds.findIndex(([, b]) => b === room.bigBlind))),
     h('fieldset', {}, h('legend', {}, 'Seconds per turn'), pick('time', app.options.turnTimes.map((t) => [t, String(t)]), room.turnTime)),
     h('div', { class: 'row end' },
       h('button', { class: 'btn quiet', type: 'button', onclick: () => { send({ t: room.started ? 'pause' : 'start' }); d.close(); } }, room.started ? 'Pause after this hand' : 'Start game'),
@@ -690,7 +730,8 @@ export function tableView(code) {
       h('p', { class: 'hint' }, `The house pays for their chips. ${bots ? `${bots} at the table now.` : 'They play when at least one person is in the game.'}`),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', type: 'button', disabled: !free || bots >= 9, onclick: () => { send({ t: 'addbot' }); d.close(); } }, 'Fill empty seats'),
-        bots > 0 && h('button', { class: 'btn quiet small', type: 'button', onclick: () => { send({ t: 'clearbots' }); d.close(); } }, 'Remove all bots'))),
+        bots > 0 && h('button', { class: 'btn quiet small', type: 'button', onclick: () => { send({ t: 'clearbots' }); d.close(); } }, 'Remove all bots'),
+        bots > 0 && room.botChat !== null && h('button', { class: 'btn quiet small', type: 'button', onclick: () => { send({ t: 'botchat', on: !room.botChat }); d.close(); } }, room.botChat ? 'Stop their chat' : 'Let them chat'))),
     others.length > 0 && h('div', { class: 'kick' }, h('h3', {}, 'Players'), others.map((p) => h('div', { class: 'row' }, h('span', {}, p.name),
       h('button', {
         class: 'btn quiet small', type: 'button', onclick: async () => {
@@ -716,6 +757,7 @@ export function tableView(code) {
     cleanup() {
       closed = true;
       stopPing();
+      for (const t of typers.values()) clearTimeout(t.timer);
       clearInterval(tickTimer);
       resizer.disconnect();
       removeEventListener('keydown', onKey);

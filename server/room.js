@@ -3,10 +3,14 @@
 
 import { randomInt } from 'node:crypto';
 import { Table, RuleError } from './table.js';
-import { cardToText, describePartial } from './cards.js';
+import { cardToText, describePartial, evaluate, categoryOf } from './cards.js';
 import { config } from './config.js';
 import * as store from './db.js';
 import { BOT_NAMES, think } from './bots.js';
+import { BotChat } from './botchat.js';
+import { PERSONAS } from './personas.js';
+import { INKS } from './colors.js';
+import { lookOf, titleOf } from './shop.js';
 
 const PAUSE = {
   collect: 650,        // after the last action of a street
@@ -39,8 +43,45 @@ export class Room {
     this.timer = null;
     this.deadline = 0;
     this.onEmpty = onEmpty;
+    this.inks = new Map();     // user id -> chat colour, everyone gets their own
+    this.look = lookOf(row.host_id); // the host's cloth and rail are on the table
+    this.streak = { id: null, wins: 0 };
+    this.botChat = new BotChat(this.chatSide());
     this.sweeper = setInterval(() => this.guard(() => this.sweep()), 10_000);
     this.sweeper.unref();
+  }
+
+  // The only things about this room that the bots' chat can reach. No cards here.
+  chatSide() {
+    const alias = new Map();
+    return {
+      bots: () => this.table.seats.filter((p) => p?.bot && !p.leaving).map((p) => p.name),
+      people: () => {
+        const seen = new Map();
+        for (const p of this.people()) seen.set(p.id, p.name);
+        for (const c of this.clients) seen.set(c.user.id, c.user.name);
+        return [...seen].map(([id, name]) => ({ id, name, key: `u${id}` }));
+      },
+      alias: (id) => { if (!alias.has(id)) alias.set(id, `P${alias.size + 1}`); return alias.get(id); },
+      typing: (name, on) => { const p = this.table.seats.find((s) => s?.bot && s.name === name); if (p) this.sendAll({ t: 'typing', userId: p.id, name, ink: this.inkOf(p.id), on }); },
+      speak: (name, text) => { const p = this.table.seats.find((s) => s?.bot && s.name === name); if (p) this.addChat({ id: p.id, name, bot: true }, text); },
+    };
+  }
+
+  inkOf(userId) {
+    if (!this.inks.has(userId)) {
+      const used = new Set(this.inks.values());
+      this.inks.set(userId, INKS.find((c) => !used.has(c)) ?? INKS[this.inks.size % INKS.length]);
+    }
+    return this.inks.get(userId);
+  }
+
+  // Someone changed what they are wearing.
+  refreshLook(userId) {
+    const p = this.playerOf(userId);
+    if (p) p.look = lookOf(userId);
+    if (userId === this.hostId) this.look = lookOf(userId);
+    if (p || userId === this.hostId) this.update();
   }
 
   // ----- connections -----
@@ -71,12 +112,14 @@ export class Room {
   playerOf(userId) { return this.table.seats.find((p) => p?.id === userId) ?? null; }
   closeIfEmpty() {
     if (this.clients.size || this.table.running || this.people().length) return;
+    this.botChat.save();
     for (const p of this.table.seats) if (p) this.vacate(p, false); // only bots are left
     clearTimeout(this.timer);
     clearInterval(this.sweeper);
     this.onEmpty(this);
   }
   close(message) {
+    this.botChat.enabled = false;
     clearTimeout(this.timer);
     clearInterval(this.sweeper);
     // A hand in progress is called off, so chips already bet go back too.
@@ -117,6 +160,7 @@ export class Room {
         if (this.table.phase !== 'over' || !p.inHand || p.revealed) return;
         p.revealed = true;
         this.say(`${p.name} shows ${p.cards.map(cardToText).map(pretty).join(' ')}.`);
+        this.commentOnShow(p);
         return this.update();
       case 'start':
         // The host starts the game. If the host is away, any seated player can.
@@ -145,18 +189,35 @@ export class Room {
         needHost();
         for (const b of this.table.seats) if (b?.bot && !b.leaving) this.standUp(b);
         return;
+      case 'botchat': // the host can ask the bots to keep quiet
+        needHost();
+        this.botChat.enabled = !!msg.on;
+        this.say(msg.on ? 'The bots may chat again.' : 'The bots will keep quiet.');
+        return this.update();
       case 'chat': {
         const text = String(msg.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
         if (!text) return;
-        const line = { id: ++this.lineId, name: user.name, color: user.color, userId: user.id, text, at: Date.now() };
-        this.chat.push(line);
-        if (this.chat.length > 60) this.chat.shift();
-        return this.sendAll({ t: 'chat', line });
+        // About one line a second, with room for a short burst.
+        const now = Date.now();
+        client.words = Math.min(5, (client.words ?? 5) + (now - (client.wordsAt ?? now)) / 1000);
+        client.wordsAt = now;
+        if (client.words < 1) throw new RuleError('Slow down a little.');
+        client.words--;
+        this.addChat(user, text);
+        this.guard(() => this.botChat.heard({ id: user.id, name: user.name, key: `u${user.id}` }, text));
+        return;
       }
       case 'react':
         if (REACTIONS.includes(msg.emoji) && p) this.sendAll({ t: 'react', seat: p.seat, emoji: msg.emoji });
         return;
     }
+  }
+
+  addChat({ id, name, bot = false }, text) {
+    const line = { id: ++this.lineId, name, bot, ink: this.inkOf(id), userId: id, text, at: Date.now() };
+    this.chat.push(line);
+    if (this.chat.length > 60) this.chat.shift();
+    this.sendAll({ t: 'chat', line });
   }
 
   limits() { return { min: config.minBuyIn * this.table.bigBlind, max: config.maxBuyIn * this.table.bigBlind }; }
@@ -169,10 +230,12 @@ export class Room {
     if (!Number.isInteger(seat) || seat < 0 || seat >= this.table.maxSeats) throw new RuleError('There is no such seat.');
     if (this.table.seats[seat]) throw new RuleError('Someone just took that seat. Pick another one.');
     if (!Number.isSafeInteger(amount) || amount < min || amount > max) throw new RuleError(`Buy in with ${n(min)} to ${n(max)} chips.`);
+    if (user.wallet < min) throw new RuleError(`You need at least ${n(min)} chips in your wallet to sit here.`);
     if (!store.buyIn(user.id, this.code, amount)) throw new RuleError('You do not have that many chips.');
-    this.table.addPlayer(seat, { id: user.id, name: user.name, color: user.color, stack: amount, timeouts: 0, awaySince: null, topUp: 0 });
+    this.table.addPlayer(seat, { id: user.id, name: user.name, color: user.color, stack: amount, timeouts: 0, awaySince: null, topUp: 0, look: lookOf(user.id) });
     this.say(`${user.name} sits down with ${n(amount)}.`);
     this.sendWallet(user.id);
+    this.guard(() => this.botChat.event(`${user.name} just sat down at the table.`, 0.5));
     this.proceedIfWaiting();
   }
 
@@ -184,13 +247,14 @@ export class Room {
     const names = BOT_NAMES.filter((name) => !t.seats.some((p) => p?.bot && p.name === name));
     if (!free.length) throw new RuleError('All seats are taken.');
     if (!names.length) throw new RuleError(`There are only ${BOT_NAMES.length} bots.`);
+    if (store.houseIsDone(t.bigBlind, this.people().map((p) => p.id))) throw new RuleError('The house has lost enough at these blinds today. Its bots are back tomorrow.');
     for (const i of (seat === undefined ? free : [seat]).slice(0, count)) {
       if (!names.length) break;
       const [name] = names.splice(randomInt(names.length), 1);
       const user = store.botUser(name);
       const amount = config.botBuyIn * t.bigBlind;
       store.botBuyIn(user.id, this.code, amount);
-      t.addPlayer(i, { id: user.id, name, color: BOT_NAMES.indexOf(name), stack: amount, timeouts: 0, awaySince: null, topUp: 0, bot: true });
+      t.addPlayer(i, { id: user.id, name, color: BOT_NAMES.indexOf(name), stack: amount, timeouts: 0, awaySince: null, topUp: 0, bot: true, look: botLook(name) });
       this.say(`${name}, a bot, sits down with ${n(amount)}.`);
     }
     this.proceedIfWaiting();
@@ -199,7 +263,7 @@ export class Room {
   botTurn(p) {
     const t = this.table, turn = t.turnId, asked = Date.now();
     const watched = t.live().some((o) => !o.bot); // no need to act slowly once every person has folded
-    think(t).then(({ type, amount }) => {
+    think(t, (o) => (o.bot ? 0 : store.shoveShare(o.id))).then(({ type, amount }) => {
       const pause = !watched ? 350 : (t.street === 'preflop' ? 450 : 800) + randomInt(type === 'raise' || type === 'allin' ? 1500 : 900);
       setTimeout(() => this.guard(() => {
         if (t.turnId !== turn || t.phase !== 'betting' || t.seats[t.toAct] !== p || p.leaving) return;
@@ -256,6 +320,11 @@ export class Room {
     };
     if (config.blinds[blinds]) [next.smallBlind, next.bigBlind] = config.blinds[blinds];
     if (config.turnTimes.includes(turnTime)) next.turnTime = turnTime;
+    // Nobody gets into a high-stakes game without the chips for it.
+    if (next.bigBlind > this.table.bigBlind && next.bigBlind >= config.highStakes) {
+      const short = this.people().find((p) => p.stack + p.topUp < config.minBuyIn * next.bigBlind);
+      if (short) throw new RuleError(`${short.name} has fewer than ${n(config.minBuyIn * next.bigBlind)} chips at the table, which these blinds need.`);
+    }
     this.turnTime = next.turnTime;
     this.pendingBlinds = [next.smallBlind, next.bigBlind];
     store.updateRoom(this.code, next);
@@ -267,8 +336,19 @@ export class Room {
   }
   applyBlinds() {
     if (!this.pendingBlinds) return;
+    const before = this.table.bigBlind;
     [this.table.smallBlind, this.table.bigBlind] = this.pendingBlinds;
     this.pendingBlinds = null;
+    if (this.table.bigBlind === before) return;
+    // Bots start over with a normal stack for the new blinds. A stack left over from
+    // bigger blinds would be far too deep for them, and an easy catch.
+    const full = config.botBuyIn * this.table.bigBlind;
+    for (const p of this.table.seats) if (p?.bot && !p.leaving) {
+      store.cashOut(p.id, this.code, p.stack + p.topUp);
+      store.botBuyIn(p.id, this.code, full);
+      p.stack = full; p.topUp = 0;
+    }
+    this.sendBotsHome();
   }
 
   // ----- the automatic dealer -----
@@ -285,6 +365,8 @@ export class Room {
     this.deadline = 0;
     const events = t.events.splice(0);
     this.writeLog(events);
+    if (events.some((e) => e.type === 'start')) this.oddsAtReveal = null;
+    if (events.some((e) => e.type === 'tabled')) this.oddsAtReveal = { ...t.equity };
 
     if (t.phase === 'betting') {
       const p = t.seats[t.toAct];
@@ -301,6 +383,7 @@ export class Room {
       this.after(PAUSE.showdown, () => { t.settle(); this.proceed(); });
     } else if (t.phase === 'over') {
       this.guard(() => this.finishHand());
+      this.guard(() => this.botChat.hand(this.publicMoment()));
       const extra = Math.min(4, t.result.pots.length - 1) * 1200;
       this.after(t.result.showdown ? PAUSE.result + extra : PAUSE.foldWin, () => { this.clearHand(); this.proceed(); });
     } else {
@@ -335,19 +418,86 @@ export class Room {
     const { result, board, handNo } = this.table;
     store.saveHand({
       room: this,
+      bigBlind: this.table.bigBlind,
+      shovers: this.shovers(),
       handNo,
       board: board.map(cardToText).join(' '),
       pot: result.total,
       players: result.players.map((r) => {
         const p = this.table.seats[r.seat];
-        return { id: r.id, cards: r.cards.map(cardToText).join(' '), hand: r.hand, won: r.won, net: r.net, chips: p.stack + p.topUp };
+        return { id: r.id, cards: r.cards.map(cardToText).join(' '), hand: r.hand, won: r.won, net: r.net, chips: p.stack + p.topUp, bot: !!p.bot };
       }),
     });
     for (const p of this.table.inHand()) { p.stack += p.topUp; p.topUp = 0; }
   }
 
+  // Who shoved or opened huge before the flop in this hand.
+  shovers() {
+    const out = new Set();
+    for (const h of this.table.history) {
+      if (h.street !== 0 || h.type !== 'raise' || h.raises > 1) continue;
+      const p = h.players.find((x) => x.seat === h.toAct);
+      if (h.to >= p.bet + p.stack || (h.raises === 0 && h.to >= 4.5 * h.bigBlind)) out.add(this.table.seats[h.toAct]?.id);
+    }
+    return out;
+  }
+
+  // The bots leave when the house has lost its limit for the day.
+  sendBotsHome() {
+    const bots = this.table.seats.filter((p) => p?.bot && !p.leaving);
+    if (!bots.length || !store.houseIsDone(this.table.bigBlind, this.people().map((p) => p.id))) return;
+    this.say('The house has lost enough at these blinds today. Its bots are back tomorrow.');
+    this.sendAll({ t: 'notice', text: 'You cleaned out the house for today. Its bots are back tomorrow.' });
+    for (const p of bots) this.vacate(p, false);
+  }
+
+  // What just happened, told only with cards that everybody saw. This is all the
+  // bots' chat ever learns about a hand.
+  publicMoment() {
+    const t = this.table, r = t.result, bb = t.bigBlind;
+    const key = (p) => (p.bot ? p.name : `u${p.id}`);
+    const players = r.players.map((x) => { const p = t.seats[x.seat]; return { name: p.name, key: key(p), seat: x.seat, net: x.net / bb, folded: p.folded, shown: p.revealed, broke: p.stack === 0 }; });
+    const winners = players.filter((p) => p.net > 0).sort((a, b) => b.net - a.net), losers = players.filter((p) => p.net < -5).sort((a, b) => a.net - b.net);
+    const top = winners[0], pot = r.total / bb;
+    const sees = (p) => `${p.name} showed ${t.seats[p.seat].cards.map(cardToText).map(pretty).join(' ')} (${lower(r.players.find((x) => x.seat === p.seat).hand)})`;
+    const shown = r.showdown ? players.filter((p) => p.shown) : [];
+    if (top && top.key === this.streak.id) this.streak.wins++; else this.streak = { id: top?.key ?? null, wins: 1 };
+
+    let kind = 'plain';
+    const odds = this.oddsAtReveal, beaten = odds && losers.find((p) => p.shown && odds[p.seat] >= 70);
+    const strong = shown.find((p) => p.net > 0 && categoryOf(evaluate([...t.seats[p.seat].cards, ...t.board])) >= 6);
+    const broke = losers.find((p) => p.broke);
+    if (beaten && pot > 15) kind = 'bad beat';
+    else if (broke && pot > 20) kind = 'bust';
+    else if (strong) kind = 'monster';
+    else if (!r.showdown && pot >= 25) kind = 'big bluff';
+    else if (pot >= 50) kind = 'big pot';
+    else if (this.streak.wins >= 3 && pot > 4) kind = 'streak';
+    else if (!r.showdown && pot >= 8) kind = 'steal';
+
+    const facts = [
+      top ? `${top.name} won a pot of about ${Math.round(pot)} big blinds.` : 'The pot was split.',
+      r.showdown ? `${shown.map(sees).join('. ')}. The board was ${t.board.map(cardToText).map(pretty).join(' ')}.` : 'Everyone else folded, so nobody saw the winning cards.',
+      losers.length ? `${losers.slice(0, 2).map((p) => `${p.name} lost about ${Math.round(-p.net)}`).join(' and ')}.` : '',
+      beaten ? `${beaten.name} was a ${odds[beaten.seat]} percent favourite when the money went in and still lost.` : '',
+      broke ? `${broke.name} has no chips left at the table.` : '',
+      kind === 'streak' ? `That is ${this.streak.wins} pots in a row for ${top.name}.` : '',
+    ].filter(Boolean).join(' ');
+    return { kind, players, winners, losers, facts };
+  }
+
+  // A player chose to show cards after everyone folded.
+  commentOnShow(p) {
+    const t = this.table, seen = [...p.cards, ...t.board];
+    if (t.result.showdown || t.result.total < 6 * t.bigBlind || !t.result.players.some((x) => x.seat === p.seat && x.won)) return;
+    const weak = seen.length >= 5 ? categoryOf(evaluate(seen)) === 0 : false;
+    if (weak) this.guard(() => this.botChat.consider({ weight: 0.95, kind: 'shown bluff', winners: [p.name], losers: [], involved: [],
+      facts: `${p.name} won a pot of ${Math.round(t.result.total / t.bigBlind)} big blinds without a showdown and then showed ${p.cards.map(cardToText).map(pretty).join(' ')} (${lower(describePartial(seen))}). It was a bluff.` }));
+  }
+
   clearHand() {
     this.table.clear();
+    if (this.table.handNo % 10 === 0) this.botChat.save();
     for (const p of [...this.table.seats]) {
       if (!p) continue;
       if (p.leaving) this.vacate(p, false);
@@ -357,6 +507,7 @@ export class Room {
       }
       else if (p.stack === 0) { p.brokeSince ??= Date.now(); }
     }
+    this.sendBotsHome();
   }
 
   sweep() {
@@ -367,6 +518,7 @@ export class Room {
       const broke = p.stack === 0 && !p.inHand && p.brokeSince && now - p.brokeSince > config.brokeMinutes * 60_000;
       if (gone || broke) this.standUp(p);
     }
+    this.botChat.tick();
     this.closeIfEmpty();
   }
 
@@ -439,7 +591,8 @@ export class Room {
       room: {
         code: this.code, name: this.name, hostId: this.hostId, hostName: this.hostName, hostOnline: this.online(this.hostId),
         smallBlind: t.smallBlind, bigBlind: t.bigBlind, turnTime: this.turnTime,
-        maxSeats: t.maxSeats, started: this.started, watching: [...watching], ...this.limits(),
+        maxSeats: t.maxSeats, started: this.started, look: { cloth: this.look.cloth, rail: this.look.rail },
+        botChat: this.botChat.writer.on ? this.botChat.enabled : null, watching: [...watching], ...this.limits(),
       },
       hand: {
         no: t.handNo, phase: t.phase, street: t.street, turnId: t.turnId,
@@ -453,7 +606,7 @@ export class Room {
         } : null,
       },
       seats: t.seats.map((p) => p && {
-        id: p.id, name: p.name, color: p.color, stack: p.stack, bet: p.bet,
+        id: p.id, name: p.name, color: p.color, ink: this.inkOf(p.id), look: p.look, title: titleOf(p.look), stack: p.stack, bet: p.bet,
         bot: !!p.bot, inHand: p.inHand, folded: p.folded, allIn: p.allIn, action: p.lastAction,
         sittingOut: p.sittingOut, leaving: p.leaving, online: this.online(p.id),
         // Face-up cards only once they are really shown. Otherwise browsers
@@ -484,4 +637,6 @@ export class Room {
 export const REACTIONS = ['👏', '😂', '😮', '😭', '🔥', '🤡'];
 const SUIT_SIGNS = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const pretty = (card) => card[0].replace('T', '10') + SUIT_SIGNS[card[1]];
+// Bots wear what suits their character. It costs the house nothing.
+const botLook = (name) => { const { title, frame } = PERSONAS[name]; return { ...(title && { title }), ...(frame && { frame }) }; };
 const lower = (text) => text[0].toLowerCase() + text.slice(1);
