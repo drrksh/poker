@@ -5,7 +5,7 @@ import { face, chipStack, miniTable, nameClass, portrait } from './looks.js';
 import { app, header, setUser } from './app.js';
 
 const NOTES = {
-  cloth: 'Your cloth is on every table you host, for everyone to see.', rail: 'The edge of every table you host.',
+  cloth: 'Your cloth is on every table you host, for everyone to see.', rail: 'A whole table for the games you host. If you also use a cloth, the cloth covers the felt.',
   chips: 'The edge of your own chip, and the chips you bet with.', avatar: 'Sits in the middle of your chip instead of your initials.',
   frame: 'Goes around your chip at the table.', name: 'How your name is written at the table and on the Winnings page. Chat keeps its own colours.',
   title: 'Shown under your name between moves, and on your player card.',

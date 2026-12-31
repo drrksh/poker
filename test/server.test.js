@@ -156,6 +156,8 @@ test('the host adds bots, they play, and they go when told to', { timeout: 26000
   assert.match(host.errors[1], /has to be a person/);
   host.send({ t: 'sit', seat: 0, amount: 2000 });
   await until(() => host.state.you.seat === 0);
+  // It plays at random and may lose everything, and then nobody deals until it adds chips.
+  host.onstate = (m) => { if (m.hand.phase === 'idle' && m.seats[0]?.stack === 0 && m.you.seat === 0) host.send({ t: 'topup', amount: 1000 }); };
   host.send({ t: 'addbot' });
   await until(() => host.state.seats.every(Boolean));
   assert.equal(new Set(host.state.seats.map((p) => p.name)).size, 6);

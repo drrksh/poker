@@ -201,3 +201,4 @@
   .dock { min-height: 4.25rem; padding-block: .35rem; flex-wrap: nowrap; } .move { min-height: 3rem; } .table-bar { padding-block: .15rem; }
   .moves { flex-direction: row; } .move-row { width: auto; }
 }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: .7; } }

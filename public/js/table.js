@@ -231,7 +231,8 @@ export function tableView(code) {
 
     if ((has('collect') || has('result')) && !calm.matches) sweepBets();
     paintBar();
-    dressTable(rail, next.room.look);
+    dressTable(rail, next.room.look, layout === LAYOUTS.tall);
+    rail.classList.toggle('playing', next.hand.phase !== 'idle');
     next.seats.forEach((p, i) => paintSeat(i, p, prev?.seats[i]));
     paintBoard(prev, has('street'));
     paintPots();
@@ -278,6 +279,7 @@ export function tableView(code) {
     layout = w / ht < 0.95 ? LAYOUTS.tall : LAYOUTS.wide;
     unit = Math.min(w / layout.W, ht / layout.H);
     field.classList.toggle('tall', layout === LAYOUTS.tall);
+    if (rail.dataset.look) { const on = rail.classList.contains('playing'); dressTable(rail, state.room.look, layout === LAYOUTS.tall); rail.classList.toggle('playing', on); }
     field.style.setProperty('--u', `${unit}px`);
     field.style.width = `${layout.W * unit}px`;
     field.style.height = `${layout.H * unit}px`;

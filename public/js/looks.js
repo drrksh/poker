@@ -1,7 +1,8 @@
-// How everything from the shop looks. The ids match server/shop.js. Cloths, table
-// edges and name styles are in css/looks.css, the rest is drawn here.
+// How everything from the shop looks. The ids match server/shop.js. Plain cloths and
+// name styles are in css/looks.css, table designs in tables.js, the rest is drawn here.
 
 import { h, svg, CHIP_COLORS } from './ui.js';
+import { drawTable } from './tables.js';
 
 const IVORY = '#fbf3df';
 
@@ -91,11 +92,20 @@ export function frame(look) {
 // Chip and frame together, for lists and previews.
 export const portrait = (p) => h('span', { class: 'portrait' }, frame(p.look), face(p));
 
-// ----- cloths, table edges and names are plain styles -----
+// ----- names and tables -----
 
 export const nameClass = (look) => (/^name-[a-z]+$/.test(look?.name ?? '') ? look.name : '');
-export function dressTable(rail, { cloth, rail: edge }) {
-  rail.className = ['rail', ...[cloth, edge].filter((c) => /^(cloth|rail)-[a-z]+$/.test(c ?? ''))].join(' ');
+
+// Puts a cloth and a table design on `rail`, which holds .felt. Does nothing when the
+// table is already dressed that way, so it can be called for every move.
+export function dressTable(rail, { cloth, rail: edge }, tall = false) {
+  const key = `${cloth}|${edge}|${tall}`;
+  if (rail.dataset.look === key) return;
+  rail.dataset.look = key;
+  const felt = rail.querySelector('.felt'), art = drawTable({ cloth, rail: edge }, tall);
+  rail.className = ['rail', cloth, art && `designed on-${art.design}`].filter((c) => c && /^[a-z -]+$/.test(c)).join(' ');
+  felt.style.clipPath = art?.clip ?? '';
+  rail.replaceChildren(...(art ? [svg(art.behind, 'art'), felt, svg(art.inlay, 'art'), art.glow && svg(art.glow, 'art glow'), svg(art.emblem, 'emblem')].filter(Boolean) : [felt]));
 }
 export const miniTable = (look) => {
   const el = h('div', {}, h('div', { class: 'felt' }, h('div', { class: 'line' })));
